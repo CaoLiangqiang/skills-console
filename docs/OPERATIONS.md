@@ -17,9 +17,10 @@
 | 版本 | `0.4.0` |
 | 运行时 | Node.js `>=22`、npm `>=10` |
 | 固定写操作后端 | `skills@1.5.17` |
+
 支持矩阵：Linux、macOS、WSL；Windows 原生未发布验收
 
-本仓库当前是私有发行基线：`private: true`、`license: UNLICENSED`。tarball 可以内部交付，但公共 npm 发布必须先完成第 8 节的所有者决策。
+项目以 MIT License 开源，通过公开 GitHub 仓库和 `skills-console` npm 包交付。`publishConfig` 固定为 public 并启用 provenance；长期发布使用 GitHub Actions OIDC，不保存 npm 写入 token。
 
 ## 2. 标准安装
 
@@ -39,6 +40,13 @@ node dist/cli.js --version
 npm pack
 npm install --global ./skills-console-0.4.0.tgz
 skills-console --version
+```
+
+从 npm 安装：
+
+```bash
+npx skills-console
+npm install --global skills-console
 ```
 
 不要以 root 运行 TUI，也不要让多个 Skills Console 进程并发修改同一 HOME/XDG 数据根。
@@ -138,29 +146,42 @@ node dist/cli.js inventory --json
 node dist/cli.js profile validate examples/skills-profile.json
 npm pack --dry-run
 npm audit --omit=dev
+npm approve-scripts --allow-scripts-pending
 ```
 
 检查要求：
 
 - `package.json`、lockfile、CLI 输出和 changelog 版本一致。
 - 测试与类型检查零失败。
-- tarball 只包含 `dist/`、`docs/`、`examples/`、README、CHANGELOG 和必要 package metadata。
+- tarball 只包含 `dist/`、`docs/`、`examples/`、README、CHANGELOG、LICENSE 和必要 package metadata。
 - tarball 不包含测试 fixture、coverage、日志、凭据、`.env`、本地 History 或 backup。
 - 将 tarball 安装到空临时目录，验证 `--version`、inventory 和 Profile validate。
 - Linux、macOS、WSL 至少各完成一次真实安装、更新、移除和恢复验收后，才能宣称完整平台发布。
 - 依赖审计结果必须记录；无法在线审计时明确标记为尚未完成，而不是默认为通过。
+- `allowScripts` 只批准经过审查的精确依赖版本；pending 列表必须为空。
 
-## 8. 公共 npm 发布前置决策
+## 8. 首次 npm 发布与可信发布绑定
 
-以下事项必须由项目所有者明确决定，自动化不得代替：
+首次占用包名需要维护者在可信终端登录 npm，并启用 2FA：
 
-1. 确认 `skills-console` 包名可用，或改用组织 scoped package。
-2. 选择许可证并将 `UNLICENSED` 替换为有效 SPDX 标识，同时加入许可证正文。
-3. 配置 repository、bugs、homepage 和 maintainer metadata。
-4. 确认 npm 组织、2FA、provenance 和发布权限。
-5. 将 `private` 改为 `false`，并评审最终 `npm pack --dry-run` 清单。
+```bash
+npm login
+npm whoami
+npm publish
+```
 
-在这些决策完成前，不执行 `npm publish`。
+首次发布成功且 `publish.yml` 已位于默认分支后，建立 GitHub Actions OIDC 信任关系：
+
+```bash
+npm trust github skills-console \
+  --file publish.yml \
+  --repo CaoLiangqiang/skills-console \
+  --allow-publish \
+  --yes
+npm trust list skills-console
+```
+
+完成绑定后不再创建或保存长期 npm 写 token。仓库必须保持 public，`package.json` 的 repository URL 必须与可信发布仓库一致。
 
 ## 9. Git/GitHub 发布流程
 
@@ -170,6 +191,8 @@ npm audit --omit=dev
 4. 只提交本次发布范围内的文件，使用简短、可审计的提交说明。
 5. 推送发布分支到所有已配置、可写的远程仓库。
 6. 针对主托管仓库创建 draft PR，正文包含产品形态、实现、安全边界、验证结果和残余限制。
-7. PR 审核通过后合并；由所有者按发行策略创建签名 tag/release。
+7. CI 在 Node.js 22/24 上通过后将 PR 标记为 ready 并合并。
+8. 创建与 `package.json` 完全一致的 `v<version>` tag；tag 触发 `publish.yml`，使用 OIDC 发布 npm 包。
+9. 在 GitHub 创建 Release，并验证 npm 页面、provenance 和全新环境安装。
 
 如果没有远程、没有可用认证、默认分支不存在或无法确定仓库可见性，应停止外部发布并请求所有者补齐信息，不擅自创建公开仓库。

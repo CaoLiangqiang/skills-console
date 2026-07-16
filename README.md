@@ -2,7 +2,7 @@
 
 Skills Console 是一个本地优先的 Agent Skills 管理控制台。它用可视化 TUI 汇总当前用户和项目中的 Skills，通过固定版本的 [`skills`](https://github.com/vercel-labs/skills) CLI 执行安装、更新和移除，并为每次写操作保存可审计、可恢复的事务记录。
 
-当前正式交付版本为 `0.4.0`。交付物是一套 Node.js CLI/TUI 源码和可安装的 npm tarball；仓库仍保持 `private: true` 与 `UNLICENSED`，因此不会被误发布到公共 npm registry。
+当前正式版本为 `0.4.0`，以 MIT License 开源，通过 GitHub 提供源码，并以公开 npm 包和可安装 tarball 交付。
 
 ## 产品形态
 
@@ -22,6 +22,14 @@ Skills Console 是一个本地优先的 Agent Skills 管理控制台。它用可
 - 交互模式需要 TTY；非交互环境请使用 CLI 子命令
 
 ## 安装与运行
+
+直接运行或全局安装公开 npm 包：
+
+```bash
+npx skills-console
+npm install --global skills-console
+skills-console
+```
 
 从源码运行：
 
@@ -45,7 +53,7 @@ npm install --global ./skills-console-0.4.0.tgz
 skills-console
 ```
 
-公共 npm 发布在本仓库中被有意禁用。项目所有者确定包名、许可证、仓库元数据和发布权限后，才能解除该保护。
+包名、源码仓库、问题反馈地址和许可证均记录在 `package.json`。发布由带 OIDC 短期凭据的 GitHub Actions Trusted Publishing 工作流执行，不在仓库保存长期 npm token。
 
 ## TUI 操作
 
@@ -118,3 +126,5 @@ npm pack --dry-run
 ```
 
 测试必须只使用临时 HOME/XDG 目录或 fixture，不得修改开发者真实的 Skills。版本变化记录见 [CHANGELOG](CHANGELOG.md)。
+
+贡献流程见 [CONTRIBUTING](CONTRIBUTING.md)，安全漏洞请按 [SECURITY](SECURITY.md) 私下报告。本项目依据 [MIT License](LICENSE) 发布。
