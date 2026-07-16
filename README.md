@@ -53,7 +53,7 @@ npm install --global ./skills-console-0.4.0.tgz
 skills-console
 ```
 
-包名、源码仓库、问题反馈地址和许可证均记录在 `package.json`。发布由带 OIDC 短期凭据的 GitHub Actions Trusted Publishing 工作流执行，不在仓库保存长期 npm token。
+包名、源码仓库、问题反馈地址和许可证均记录在 `package.json`。首次占用包名由维护者在认证终端完成；后续发布由带 OIDC 短期凭据的 GitHub Actions Trusted Publishing 工作流执行，不在仓库保存长期 npm token。
 
 ## TUI 操作
 
