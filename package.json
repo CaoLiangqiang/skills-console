@@ -1,0 +1,52 @@
+{
+  "name": "skills-console",
+  "version": "0.4.0",
+  "private": true,
+  "description": "A visual TUI control plane for Agent Skills, powered by the npx skills ecosystem.",
+  "type": "module",
+  "bin": {
+    "skills-console": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "docs",
+    "examples",
+    "README.md",
+    "CHANGELOG.md"
+  ],
+  "license": "UNLICENSED",
+  "keywords": [
+    "agent-skills",
+    "skills",
+    "tui",
+    "codex",
+    "claude-code",
+    "gemini-cli"
+  ],
+  "scripts": {
+    "dev": "node --import tsx src/cli.tsx",
+    "start": "node dist/cli.js",
+    "build": "tsc -p tsconfig.json",
+    "prepack": "npm run build",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "engines": {
+    "node": ">=22.0.0",
+    "npm": ">=10.0.0"
+  },
+  "packageManager": "npm@11.16.0",
+  "dependencies": {
+    "ink": "^7.1.0",
+    "react": "^19.2.7",
+    "skills": "1.5.17",
+    "yaml": "^2.8.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.2.0",
+    "tsx": "^4.23.1",
+    "typescript": "^7.0.2",
+    "vitest": "^4.1.10"
+  }
+}

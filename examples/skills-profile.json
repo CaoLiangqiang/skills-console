@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "name": "example-project",
+  "description": "Example Agent Skills desired state.",
+  "policy": {
+    "removeExtras": false,
+    "manageUserScope": false
+  },
+  "skills": [
+    {
+      "name": "design-taste-frontend",
+      "source": "Leonxlnx/taste-skill",
+      "agentIds": [
+        "codex",
+        "claude-code"
+      ],
+      "scope": "project",
+      "mode": "symlink"
+    }
+  ]
+}
