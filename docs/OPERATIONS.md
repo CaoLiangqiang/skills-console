@@ -167,8 +167,10 @@ npm approve-scripts --allow-scripts-pending
 ```bash
 npm login
 npm whoami
-npm publish
+npm publish --provenance=false
 ```
+
+首次发布尚未建立 OIDC 信任关系，因此必须显式关闭 provenance；这是一次性 bootstrap 例外。不要为此创建长期 automation token。
 
 首次发布成功且 `publish.yml` 已位于默认分支后，建立 GitHub Actions OIDC 信任关系：
 
@@ -181,7 +183,7 @@ npm trust github skills-console \
 npm trust list skills-console
 ```
 
-完成绑定后不再创建或保存长期 npm 写 token。仓库必须保持 public，`package.json` 的 repository URL 必须与可信发布仓库一致。
+完成绑定后不再从本地发布，也不创建或保存长期 npm 写 token。后续版本只能由 tag 触发 `publish.yml`，并使用 `package.json` 中默认启用的 provenance。仓库必须保持 public，repository URL 必须与可信发布仓库一致。
 
 ## 9. Git/GitHub 发布流程
 
