@@ -73,6 +73,41 @@ describe('scanSkillRoot', () => {
     expect(result.installations[0]?.realPath).toBe(source);
   });
 
+  it('marks installations read-only when the root is not writable', async () => {
+    const path = await temporaryDirectory();
+    await writeSkill(path, 'read-only-skill');
+
+    const result = await scanSkillRoot({...root(path), writable: false});
+
+    expect(result.installations).toHaveLength(1);
+    expect(result.installations[0]?.mutable).toBe(false);
+  });
+
+  it('sanitizes manifest source credentials at the Inventory boundary', async () => {
+    const path = await temporaryDirectory();
+    const skillPath = join(path, 'credentialed-skill');
+    await mkdir(skillPath, {recursive: true});
+    await writeFile(
+      join(skillPath, 'SKILL.md'),
+      [
+        '---',
+        'name: credentialed-skill',
+        'description: Credential sanitization fixture.',
+        'source: "https://user:super-secret@example.com/team/repo.git?token=top-secret&ref=main"',
+        '---',
+        '',
+      ].join('\n'),
+    );
+
+    const result = await scanSkillRoot(root(path));
+    const source = result.installations[0]?.source;
+
+    expect(source).toBe('https://example.com/team/repo.git?ref=main');
+    expect(source).not.toContain('super-secret');
+    expect(source).not.toContain('top-secret');
+    expect(source).not.toContain('***');
+  });
+
   it('reports broken symbolic links as diagnostics', async () => {
     const path = await temporaryDirectory();
     await symlink(join(path, 'missing'), join(path, 'broken'), 'dir');

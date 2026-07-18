@@ -24,6 +24,8 @@ export interface SkillsProfile {
 export type ProfileDiffStatus =
   | 'satisfied'
   | 'missing'
+  | 'mode-mismatch'
+  | 'mode-unknown'
   | 'source-mismatch'
   | 'source-unknown'
   | 'extra';
@@ -36,12 +38,20 @@ export interface ProfileDiffEntry {
   expected?: ProfileSkill;
   actual: SkillInstallation[];
   missingAgentIds: string[];
+  modeMismatchAgentIds: string[];
+  modeUnknownAgentIds: string[];
+  sourceMismatchAgentIds: string[];
+  sourceUnknownAgentIds: string[];
+  actionableAgentIds: string[];
+  blockedAgentIds: string[];
   message: string;
 }
 
 export interface ProfileDiffSummary {
   satisfied: number;
   missing: number;
+  modeMismatch: number;
+  modeUnknown: number;
   sourceMismatch: number;
   sourceUnknown: number;
   extra: number;
@@ -51,5 +61,9 @@ export interface ProfileDiff {
   profile: SkillsProfile;
   entries: ProfileDiffEntry[];
   summary: ProfileDiffSummary;
+  hasDrift: boolean;
+  hasActionableChanges: boolean;
+  hasBlockedChanges: boolean;
+  /** @deprecated Use hasActionableChanges. */
   hasChanges: boolean;
 }

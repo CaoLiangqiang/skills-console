@@ -1,6 +1,6 @@
 import {access, stat} from 'node:fs/promises';
 import {constants} from 'node:fs';
-import {join, normalize} from 'node:path';
+import {join, normalize, resolve} from 'node:path';
 
 import type {
   AgentHost,
@@ -11,7 +11,7 @@ import type {
 } from '../../domain/types.js';
 import {executableExists} from '../../platform/environment.js';
 
-interface RootTemplate {
+export interface RootTemplate {
   path: string;
   kind?: RootKind;
   mutable?: boolean;
@@ -19,11 +19,13 @@ interface RootTemplate {
   excludedDirectoryNames?: string[];
 }
 
-interface AgentDefinition {
+export interface AgentDefinition {
   id: string;
   displayName: string;
   commands: string[];
   markerPaths: string[];
+  skillsDirKey: string;
+  installTargets: Record<Scope, RootTemplate>;
   userRoots: RootTemplate[];
   projectRoots: RootTemplate[];
 }
@@ -32,6 +34,21 @@ interface RootCandidate extends RootTemplate {
   scope: Scope;
   agentId: string;
 }
+
+export const SUPPORTED_AGENT_IDS = [
+  'codex',
+  'claude-code',
+  'gemini-cli',
+  'cursor',
+  'github-copilot',
+  'opencode',
+  'cline',
+  'windsurf',
+  'roo',
+  'kiro-cli',
+  'continue',
+  'goose',
+] as const;
 
 async function pathState(path: string): Promise<{
   exists: boolean;
@@ -64,8 +81,18 @@ async function pathState(path: string): Promise<{
   return {exists: true, readable, writable};
 }
 
-function definitions(environment: EnvironmentInfo): AgentDefinition[] {
-  const home = environment.homeDir;
+export function agentDefinitions(
+  environment: EnvironmentInfo,
+  runtimeEnvironment: NodeJS.ProcessEnv = {},
+): AgentDefinition[] {
+  const runtimePath = (name: string, fallback: string): string => {
+    const value = runtimeEnvironment[name]?.trim();
+    return resolve(environment.cwd, value || fallback);
+  };
+  const home = runtimePath('HOME', environment.homeDir);
+  const configHome = runtimePath('XDG_CONFIG_HOME', join(home, '.config'));
+  const codexHome = runtimePath('CODEX_HOME', join(home, '.codex'));
+  const claudeHome = runtimePath('CLAUDE_CONFIG_DIR', join(home, '.claude'));
   const project = environment.projectRoot;
   const user = (path: string, options: Omit<RootTemplate, 'path'> = {}): RootTemplate => ({
     path: join(home, path),
@@ -81,20 +108,30 @@ function definitions(environment: EnvironmentInfo): AgentDefinition[] {
       id: 'codex',
       displayName: 'OpenAI Codex',
       commands: ['codex'],
-      markerPaths: [join(home, '.codex')],
+      markerPaths: [codexHome],
+      skillsDirKey: '.agents/skills',
+      installTargets: {
+        user: user('.agents/skills', {kind: 'shared'}),
+        project: local('.agents/skills', {kind: 'shared'}),
+      },
       userRoots: [
-        user('.codex/skills', {excludedDirectoryNames: ['.system']}),
-        user('.codex/skills/.system', {
+        {
+          path: join(codexHome, 'skills'),
+          excludedDirectoryNames: ['.system'],
+        },
+        {
+          path: join(codexHome, 'skills/.system'),
           kind: 'system',
           mutable: false,
           maxDepth: 3,
-        }),
+        },
         user('.agents/skills', {kind: 'shared'}),
-        user('.codex/plugins/cache', {
+        {
+          path: join(codexHome, 'plugins/cache'),
           kind: 'plugin-cache',
           mutable: false,
           maxDepth: 9,
-        }),
+        },
       ],
       projectRoots: [local('.agents/skills', {kind: 'shared'}), local('.codex/skills')],
     },
@@ -102,8 +139,13 @@ function definitions(environment: EnvironmentInfo): AgentDefinition[] {
       id: 'claude-code',
       displayName: 'Claude Code',
       commands: ['claude'],
-      markerPaths: [join(home, '.claude')],
-      userRoots: [user('.claude/skills')],
+      markerPaths: [claudeHome],
+      skillsDirKey: '.claude/skills',
+      installTargets: {
+        user: {path: join(claudeHome, 'skills')},
+        project: local('.claude/skills'),
+      },
+      userRoots: [{path: join(claudeHome, 'skills')}],
       projectRoots: [local('.claude/skills')],
     },
     {
@@ -111,7 +153,15 @@ function definitions(environment: EnvironmentInfo): AgentDefinition[] {
       displayName: 'Gemini CLI',
       commands: ['gemini'],
       markerPaths: [join(home, '.gemini')],
-      userRoots: [user('.gemini/skills')],
+      skillsDirKey: '.agents/skills',
+      installTargets: {
+        user: user('.agents/skills', {kind: 'shared'}),
+        project: local('.agents/skills', {kind: 'shared'}),
+      },
+      userRoots: [
+        user('.gemini/skills'),
+        user('.agents/skills', {kind: 'shared'}),
+      ],
       projectRoots: [local('.agents/skills', {kind: 'shared'})],
     },
     {
@@ -119,7 +169,15 @@ function definitions(environment: EnvironmentInfo): AgentDefinition[] {
       displayName: 'Cursor',
       commands: ['cursor'],
       markerPaths: [join(home, '.cursor')],
-      userRoots: [user('.cursor/skills')],
+      skillsDirKey: '.agents/skills',
+      installTargets: {
+        user: user('.agents/skills', {kind: 'shared'}),
+        project: local('.agents/skills', {kind: 'shared'}),
+      },
+      userRoots: [
+        user('.cursor/skills'),
+        user('.agents/skills', {kind: 'shared'}),
+      ],
       projectRoots: [local('.agents/skills', {kind: 'shared'})],
     },
     {
@@ -127,15 +185,31 @@ function definitions(environment: EnvironmentInfo): AgentDefinition[] {
       displayName: 'GitHub Copilot',
       commands: ['github-copilot'],
       markerPaths: [join(home, '.copilot')],
-      userRoots: [user('.copilot/skills')],
+      skillsDirKey: '.agents/skills',
+      installTargets: {
+        user: user('.agents/skills', {kind: 'shared'}),
+        project: local('.agents/skills', {kind: 'shared'}),
+      },
+      userRoots: [
+        user('.copilot/skills'),
+        user('.agents/skills', {kind: 'shared'}),
+      ],
       projectRoots: [local('.agents/skills', {kind: 'shared'})],
     },
     {
       id: 'opencode',
       displayName: 'OpenCode',
       commands: ['opencode'],
-      markerPaths: [join(home, '.config/opencode')],
-      userRoots: [user('.config/opencode/skills')],
+      markerPaths: [join(configHome, 'opencode')],
+      skillsDirKey: '.agents/skills',
+      installTargets: {
+        user: user('.agents/skills', {kind: 'shared'}),
+        project: local('.agents/skills', {kind: 'shared'}),
+      },
+      userRoots: [
+        {path: join(configHome, 'opencode/skills')},
+        user('.agents/skills', {kind: 'shared'}),
+      ],
       projectRoots: [local('.agents/skills', {kind: 'shared'})],
     },
     {
@@ -143,6 +217,11 @@ function definitions(environment: EnvironmentInfo): AgentDefinition[] {
       displayName: 'Cline',
       commands: [],
       markerPaths: [join(home, '.cline')],
+      skillsDirKey: '.agents/skills',
+      installTargets: {
+        user: user('.agents/skills', {kind: 'shared'}),
+        project: local('.agents/skills', {kind: 'shared'}),
+      },
       userRoots: [user('.agents/skills', {kind: 'shared'})],
       projectRoots: [local('.agents/skills', {kind: 'shared'})],
     },
@@ -151,6 +230,11 @@ function definitions(environment: EnvironmentInfo): AgentDefinition[] {
       displayName: 'Windsurf',
       commands: ['windsurf'],
       markerPaths: [join(home, '.codeium/windsurf')],
+      skillsDirKey: '.windsurf/skills',
+      installTargets: {
+        user: user('.codeium/windsurf/skills'),
+        project: local('.windsurf/skills'),
+      },
       userRoots: [user('.codeium/windsurf/skills')],
       projectRoots: [local('.windsurf/skills')],
     },
@@ -159,6 +243,11 @@ function definitions(environment: EnvironmentInfo): AgentDefinition[] {
       displayName: 'Roo Code',
       commands: [],
       markerPaths: [join(home, '.roo')],
+      skillsDirKey: '.roo/skills',
+      installTargets: {
+        user: user('.roo/skills'),
+        project: local('.roo/skills'),
+      },
       userRoots: [user('.roo/skills')],
       projectRoots: [local('.roo/skills')],
     },
@@ -167,6 +256,11 @@ function definitions(environment: EnvironmentInfo): AgentDefinition[] {
       displayName: 'Kiro CLI',
       commands: ['kiro-cli', 'kiro'],
       markerPaths: [join(home, '.kiro')],
+      skillsDirKey: '.kiro/skills',
+      installTargets: {
+        user: user('.kiro/skills'),
+        project: local('.kiro/skills'),
+      },
       userRoots: [user('.kiro/skills')],
       projectRoots: [local('.kiro/skills')],
     },
@@ -175,6 +269,11 @@ function definitions(environment: EnvironmentInfo): AgentDefinition[] {
       displayName: 'Continue',
       commands: [],
       markerPaths: [join(home, '.continue')],
+      skillsDirKey: '.continue/skills',
+      installTargets: {
+        user: user('.continue/skills'),
+        project: local('.continue/skills'),
+      },
       userRoots: [user('.continue/skills')],
       projectRoots: [local('.continue/skills')],
     },
@@ -182,8 +281,13 @@ function definitions(environment: EnvironmentInfo): AgentDefinition[] {
       id: 'goose',
       displayName: 'Goose',
       commands: ['goose'],
-      markerPaths: [join(home, '.config/goose')],
-      userRoots: [user('.config/goose/skills')],
+      markerPaths: [join(configHome, 'goose')],
+      skillsDirKey: '.goose/skills',
+      installTargets: {
+        user: {path: join(configHome, 'goose/skills')},
+        project: local('.goose/skills'),
+      },
+      userRoots: [{path: join(configHome, 'goose/skills')}],
       projectRoots: [local('.goose/skills')],
     },
   ];
@@ -217,7 +321,10 @@ function rootKey(candidate: RootCandidate): string {
   return `${candidate.scope}:${normalize(candidate.path)}`;
 }
 
-export async function resolveAgentRegistry(environment: EnvironmentInfo): Promise<{
+export async function resolveAgentRegistry(
+  environment: EnvironmentInfo,
+  runtimeEnvironment: NodeJS.ProcessEnv = {},
+): Promise<{
   agents: AgentHost[];
   roots: SkillRoot[];
 }> {
@@ -227,7 +334,7 @@ export async function resolveAgentRegistry(environment: EnvironmentInfo): Promis
     reasons: string[];
   }> = [];
 
-  for (const definition of definitions(environment)) {
+  for (const definition of agentDefinitions(environment, runtimeEnvironment)) {
     const reasons = [
       ...(await markerExists(definition.markerPaths)),
       ...(await commandMatches(definition.commands)),

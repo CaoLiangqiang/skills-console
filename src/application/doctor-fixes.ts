@@ -1,8 +1,10 @@
+import {randomUUID} from 'node:crypto';
 import {lstat, rename, stat} from 'node:fs/promises';
 import {dirname, isAbsolute, join, relative, resolve} from 'node:path';
 
 import type {SkillsCommandPlan} from '../adapters/skills-cli/types.js';
 import type {OperationRecord, OperationSnapshot} from '../domain/operations.js';
+import {OperationError} from '../domain/operation-errors.js';
 import type {Diagnostic, Inventory, SkillInstallation, SkillRoot} from '../domain/types.js';
 import {
   createOperationSnapshot,
@@ -13,6 +15,15 @@ import {
   createHistoryRecord,
   saveHistoryRecord,
 } from './history-store.js';
+import type {
+  AcquireWriteLockOptions,
+  DataRootWriteLease,
+} from '../platform/write-lock.js';
+import {
+  assertDataRootWriteLease,
+  withDataRootWriteLease,
+} from '../platform/write-lock.js';
+import {allocateOperationSequence} from './control-state.js';
 
 export interface DoctorFixPlan {
   kind: 'rename-skill-directory';
@@ -31,6 +42,11 @@ export interface DoctorFixResult {
   record: OperationRecord;
   snapshot: OperationSnapshot;
   message: string;
+}
+
+export interface ExecuteDoctorFixOptions {
+  lease?: DataRootWriteLease;
+  lockOptions?: AcquireWriteLockOptions;
 }
 
 function isContained(root: string, target: string): boolean {
@@ -96,17 +112,42 @@ function commandPlan(fix: DoctorFixPlan, inventory: Inventory): SkillsCommandPla
     agentIds: fix.agentIds,
     scope: fix.installation.scope,
     source: undefined,
+    requestedMode: undefined,
   };
 }
 
-export async function executeDoctorFix(
+async function executeDoctorFixWithLease(
   fix: DoctorFixPlan,
   inventory: Inventory,
   dataRoot: string,
+  lease: DataRootWriteLease,
 ): Promise<DoctorFixResult> {
   const plan = commandPlan(fix, inventory);
-  const snapshot = await createOperationSnapshot(plan, inventory, dataRoot);
+  const operationId = randomUUID();
+  const sequence = await allocateOperationSequence(dataRoot, lease);
+  const snapshot = await createOperationSnapshot(plan, inventory, dataRoot, {}, {
+    operationId,
+    sequence,
+    lease,
+    targets: [
+      {
+        path: fix.sourcePath,
+        allowedRoot: fix.root.path,
+        logicalPath: fix.sourcePath,
+        skillName: fix.skillName,
+        scope: fix.installation.scope,
+      },
+      {
+        path: fix.targetPath,
+        allowedRoot: fix.root.path,
+        logicalPath: fix.targetPath,
+        skillName: fix.skillName,
+        scope: fix.installation.scope,
+      },
+    ],
+  });
   const record = await createHistoryRecord(plan, snapshot.id, dataRoot);
+  let snapshotFinalized = false;
   try {
     await stat(fix.sourcePath);
     if (await pathExists(fix.targetPath)) {
@@ -117,7 +158,8 @@ export async function executeDoctorFix(
       cwd: inventory.environment.projectRoot,
       homeDir: inventory.environment.homeDir,
     });
-    await finalizeOperationSnapshot(snapshot, plan, inventory, updatedInventory);
+    await finalizeOperationSnapshot(snapshot, {dataRoot, lease});
+    snapshotFinalized = true;
     const stillBroken = updatedInventory.diagnostics.some(
       (diagnostic) =>
         diagnostic.code === 'name-directory-mismatch' && diagnostic.skillName === fix.skillName,
@@ -139,10 +181,78 @@ export async function executeDoctorFix(
       message: record.verificationMessages[0] ?? 'Repair complete.',
     };
   } catch (caught) {
+    if (!snapshotFinalized) {
+      try {
+        await finalizeOperationSnapshot(snapshot, {dataRoot, lease});
+      } catch {
+        // The prepared manifest remains fail-closed when post-state capture fails.
+      }
+    }
     record.status = 'failed';
     record.finishedAt = new Date().toISOString();
     record.error = caught instanceof Error ? caught.message : 'Unknown Doctor repair failure.';
     await saveHistoryRecord(record, dataRoot);
     throw caught;
   }
+}
+
+export async function executeDoctorFix(
+  fix: DoctorFixPlan,
+  inventory: Inventory,
+  dataRoot: string,
+  options: ExecuteDoctorFixOptions = {},
+): Promise<DoctorFixResult> {
+  const run = async (lease: DataRootWriteLease): Promise<DoctorFixResult> => {
+    const currentInventory = await buildInventory({
+      cwd: inventory.environment.projectRoot,
+      homeDir: inventory.environment.homeDir,
+    });
+    const currentDiagnostic = currentInventory.diagnostics.find(
+      (diagnostic) => diagnostic.id === fix.diagnosticId,
+    );
+    const currentFix = currentDiagnostic
+      ? await buildDoctorFixPlan(currentDiagnostic, currentInventory)
+      : undefined;
+    if (
+      !currentFix ||
+      currentFix.kind !== fix.kind ||
+      currentFix.sourcePath !== fix.sourcePath ||
+      currentFix.targetPath !== fix.targetPath
+    ) {
+      throw new OperationError(
+        'DOCTOR_PLAN_STALE',
+        'The diagnostic changed after this Doctor repair was prepared. Review the current diagnostic before applying it.',
+        {
+          details: {
+            diagnosticId: fix.diagnosticId,
+            plannedSourcePath: fix.sourcePath,
+            plannedTargetPath: fix.targetPath,
+            ...(currentFix
+              ? {
+                  currentSourcePath: currentFix.sourcePath,
+                  currentTargetPath: currentFix.targetPath,
+                }
+              : {}),
+          },
+        },
+      );
+    }
+    return executeDoctorFixWithLease(currentFix, currentInventory, dataRoot, lease);
+  };
+
+  if (options.lease) {
+    assertDataRootWriteLease(options.lease, dataRoot);
+    return run(options.lease);
+  }
+
+  return withDataRootWriteLease(
+    dataRoot,
+    {
+      operationId: randomUUID(),
+      operationKind: 'repair',
+      cwd: inventory.environment.projectRoot,
+    },
+    run,
+    options.lockOptions,
+  );
 }

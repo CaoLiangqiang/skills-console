@@ -1,7 +1,7 @@
 {
   "name": "skills-console",
-  "version": "0.4.0",
-  "description": "A visual TUI control plane for Agent Skills, powered by the npx skills ecosystem.",
+  "version": "0.5.0",
+  "description": "A local-first TUI and CLI control plane for Agent Skills, backed by bundled skills@1.5.17.",
   "author": {
     "name": "CaoLiangqiang",
     "url": "https://github.com/CaoLiangqiang"
@@ -16,6 +16,9 @@
     "examples",
     "README.md",
     "CHANGELOG.md",
+    "CONTRIBUTING.md",
+    "SECURITY.md",
+    "npm-shrinkwrap.json",
     "LICENSE"
   ],
   "license": "MIT",
@@ -53,13 +56,14 @@
   },
   "packageManager": "npm@11.16.0",
   "allowScripts": {
-    "esbuild@0.28.1": true
+    "esbuild@0.28.1": true,
+    "fsevents@2.3.3": true
   },
   "dependencies": {
-    "ink": "^7.1.0",
-    "react": "^19.2.7",
+    "ink": "7.1.0",
+    "react": "19.2.7",
     "skills": "1.5.17",
-    "yaml": "^2.8.1"
+    "yaml": "2.9.0"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

@@ -98,11 +98,26 @@ function groupSkills(installations: SkillInstallation[]): SkillGroup[] {
 export async function buildInventory(options: {
   cwd?: string;
   homeDir?: string;
+  runtimeEnvironment?: NodeJS.ProcessEnv;
 } = {}): Promise<Inventory> {
-  const environment = await detectEnvironment(options);
-  const {agents, roots} = await resolveAgentRegistry(environment);
+  const inheritedEnvironment: NodeJS.ProcessEnv =
+    options.runtimeEnvironment ?? (options.homeDir ? {} : process.env);
+  const homeDir = inheritedEnvironment.HOME ?? options.homeDir;
+  const environment = await detectEnvironment({
+    ...(options.cwd ? {cwd: options.cwd} : {}),
+    ...(homeDir ? {homeDir} : {}),
+  });
+  const runtimeEnvironment: NodeJS.ProcessEnv = {
+    ...inheritedEnvironment,
+    HOME: inheritedEnvironment.HOME ?? environment.homeDir,
+  };
+  const {agents, roots} = await resolveAgentRegistry(environment, runtimeEnvironment);
   const scanResult = await scanSkillRoots(roots);
-  await enrichInstallationsFromSkillsLocks(scanResult.installations, environment);
+  await enrichInstallationsFromSkillsLocks(scanResult.installations, environment, {
+    ...(runtimeEnvironment.XDG_STATE_HOME
+      ? {XDG_STATE_HOME: runtimeEnvironment.XDG_STATE_HOME}
+      : {}),
+  });
   const relationshipDiagnostics = markEffectiveInstallations(scanResult.installations);
   const diagnostics = [...scanResult.diagnostics, ...relationshipDiagnostics].sort((a, b) => {
     const rank = {error: 0, warning: 1, info: 2};

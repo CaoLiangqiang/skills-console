@@ -2,10 +2,13 @@
 
 感谢你帮助改进 Skills Console。提交变更即表示你有权贡献相关内容，并同意贡献按项目的 [MIT License](LICENSE) 发布。
 
+正式产品边界见 [产品交付说明](docs/PRODUCT.md)，分层与安全不变量见
+[架构说明](docs/ARCHITECTURE.md)。
+
 ## 开发环境
 
 - Node.js 22 或 24
-- npm 10 或更高版本
+- npm 10 或更高版本；复现正式发布使用 `packageManager` 指定的 npm 11.16.0
 - Linux、macOS 或 WSL
 
 ```bash

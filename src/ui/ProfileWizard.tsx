@@ -73,8 +73,13 @@ export function ProfileWizard({
       const updatedDiff = diffProfile(profile, result.inventory);
       onInventory(result.inventory);
       onProfile(profile, updatedDiff);
+      const finalState = !updatedDiff.hasDrift
+        ? 'desired state satisfied'
+        : updatedDiff.hasBlockedChanges
+          ? 'blocked differences remain'
+          : 'actionable differences remain';
       setMessage(
-        `Executed ${result.operations.length} operation(s); skipped ${result.skipped.length}; ${updatedDiff.hasChanges ? 'differences remain' : 'desired state satisfied'}.`,
+        `Executed ${result.operations.length} operation(s); skipped ${result.skipped.length}; ${finalState}.`,
       );
       setState('done');
     } catch (caught) {

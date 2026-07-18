@@ -1,12 +1,13 @@
 # Skills Console 运维与发布手册
 
-本文是 `0.4.0` 的安装、运行、恢复和版本发布 runbook。架构与安全边界见 [ARCHITECTURE](ARCHITECTURE.md)。
+本文是 `0.5.0` 的安装、运行、恢复和版本发布 runbook。产品能力见
+[PRODUCT](PRODUCT.md)，架构与安全边界见 [ARCHITECTURE](ARCHITECTURE.md)。
 
 ## 1. 交付基线
 
 正式交付形态包括：
 
-- Git 源码与 lockfile；
+- Git 源码与 `npm-shrinkwrap.json`；
 - 经 `tsc` 生成的 Node.js ESM CLI/TUI；
 - 由 `npm pack` 生成、可在隔离环境安装的 tarball；
 - README、架构、Profile 协议、运维手册和 changelog；
@@ -14,8 +15,9 @@
 
 | 项目 | 发布基线 |
 | --- | --- |
-| 版本 | `0.4.0` |
+| 版本 | `0.5.0` |
 | 运行时 | Node.js `>=22`、npm `>=10` |
+| 发布工具链 | Node.js `24`、npm `11.16.0` |
 | 固定写操作后端 | `skills@1.5.17` |
 
 支持矩阵：Linux、macOS、WSL；Windows 原生未发布验收
@@ -34,13 +36,21 @@ npm run build
 node dist/cli.js --version
 ```
 
+`npm ci` 优先使用随源码提交的 `npm-shrinkwrap.json`。普通用户运行已发布 CLI 可使用
+npm 10 及以上；执行完整发布门禁的维护者应使用 `packageManager` 声明的 npm 11.16.0，
+因为 `approve-scripts` 和发布清单验证依赖该工具链。
+
 全局安装 tarball：
 
 ```bash
 npm pack
-npm install --global ./skills-console-0.4.0.tgz
+npm install --global ./skills-console-0.5.0.tgz
 skills-console --version
 ```
+
+tarball 本身不捆绑全部第三方依赖；全新机器安装仍需要 npm registry、组织镜像或已预热
+cache。需要隔离验收时，应在空临时 HOME/npm prefix 中从 tarball 安装，但允许 npm 获取
+shrinkwrap 固定的依赖版本。
 
 从 npm 安装：
 
@@ -49,7 +59,8 @@ npx skills-console
 npm install --global skills-console
 ```
 
-不要以 root 运行 TUI，也不要让多个 Skills Console 进程并发修改同一 HOME/XDG 数据根。
+不要以 root 运行 TUI。相同 dataRoot 的写操作会自动串行化；不要用不同自定义 dataRoot
+同时管理同一组 Skill 根，因为两个锁域之间无法互斥。
 
 ## 3. 上线冒烟检查
 
@@ -65,10 +76,16 @@ skills-console profile validate ./examples/skills-profile.json
 交互环境再启动 `skills-console`，确认：
 
 1. 六个页面可导航，项目根和 OS/WSL 识别正确。
-2. Inventory 数量与已知 Agent 目录相符；单个损坏 Skill 只形成诊断，不导致退出。
-3. 安装来源预览可以取消且不产生目标文件。
-4. 使用测试 Skill 完成一次安装、移除和 History 恢复。
-5. 更新成功后若显示 `indeterminate`，按已知限制处理，不将其误报为强验证成功。
+2. Dashboard 显示随包后端 `skills@1.5.17`，而不是把系统 `npx` 可用性当作写入后端。
+3. Inventory 数量与已知 Agent 目录相符；单个损坏 Skill 只形成诊断，不导致退出。
+4. 安装来源预览可以取消且不产生目标文件。
+5. 使用测试 Skill 完成一次安装、移除和 History 恢复。
+6. Update Review 只使用当前安装能证明的唯一来源、完整 Agent 集合和可无损重放模式；
+   来源未知、冲突或拓扑不能由单一计划重现时不出现可执行计划。
+7. 用户/全局或共享 canonical 安装按 Agent 局部移除时，在任何文件变更前得到明确的
+   fail-closed 提示；完整 consumer 集合仍可进入 Review。
+8. 删除不存在的目标必须报告 no-op failure；更新成功后若显示 `indeterminate`，按已知
+   限制处理，不将其误报为强验证成功。
 
 真实写操作验收应使用专门测试 HOME 或可丢弃项目，不能以维护者日常 Skill 目录作为测试夹具。
 
@@ -88,7 +105,7 @@ skills-console profile diff skills-profile.json --json
 | --- | --- |
 | `0` | 成功，或 Profile 已满足 |
 | `1` | 命令、配置或运行错误 |
-| `2` | `profile diff` 发现可执行 drift |
+| `2` | `profile diff` 发现可执行或 blocked drift |
 
 代码 `2` 是状态信号而非运行故障。CI 可将其用于提示或阻断，是否自动 apply 由项目自己的变更策略决定；本版本不提供非交互 apply 命令。
 
@@ -100,15 +117,24 @@ skills-console profile diff skills-profile.json --json
 ${XDG_DATA_HOME:-~/.local/share}/skills-console/
 ```
 
-`history/` 保存操作元数据，`backups/` 保存恢复内容。二者通过 operation/snapshot ID 关联。恢复优先通过 TUI 的 History 页面选择记录并按 `z`，确认预览后执行。
+`history/` 保存操作与独立恢复记录，`backups/` 保存 Snapshot v2 manifest、原始内容和
+rescue snapshot，`state.json` 保存路径 revision。恢复优先通过 TUI 的 History 页面选择
+带 `verified-v2` 标记的记录并按 `z`；legacy v1 记录只读，不能自动恢复。
+当前 TUI 不单列 schema-v2 Restore、malformed 或 future-schema record；需要完整审计时
+读取私有数据根中的 JSON，不要把“列表未显示”解释为记录不存在。
 
 运维规则：
 
 - 将数据根视为可能包含本地路径和 Skill 内容的敏感数据。
 - 不单独删除仍有 History 引用的 snapshot。
 - 执行容量清理前备份整个数据根，并确认对应变更已不再需要恢复。
-- 若历史 manifest 损坏，不要手工猜测并覆盖 Skill；先复制数据根，再从 `snapshot.json` 审计 `allowedRoots`、`entries` 和 `createdPaths`。
-- 恢复结果报告 symlink fallback 时，目标已作为普通目录恢复，需要人工决定是否重建链接。
+- 若历史 manifest 损坏，不要手工猜测并覆盖 Skill；先复制整个数据根，再从 v2
+  `snapshot.json` 审计 `allowedRoots`、`targets`、before/after fingerprint 和 restore
+  representation。
+- `RESTORE_CONFLICT` 表示当前内容或后续受控操作已改变目标；不要修改 manifest 或
+  `state.json` 绕过检查。
+- `RESTORE_COMMIT_FAILED` 且 `rollbackComplete: false` 时，保留数据根和目标父目录中的
+  quarantine，依据错误中的 rescue snapshot ID 人工审计后再处理。
 
 ## 6. 故障处理
 
@@ -126,7 +152,9 @@ Skills Console 会识别已知 no-op 文本并判为失败，再复扫文件系�
 
 ### 写操作中断或失败
 
-不要立即重复批量操作。先刷新 Inventory，查看最新 History 和 verification messages；如状态不符合预期，从 History 恢复该事务，然后逐项重试。
+不要立即重复批量操作。先刷新 Inventory，查看最新 History、snapshot phase 和
+verification messages。只有 History 显示 `verified-v2` 时才执行自动恢复；出现
+conflict、incomplete、legacy 或 unavailable 时保持现场并人工审计。
 
 ### TUI 无法启动
 
@@ -153,39 +181,21 @@ npm approve-scripts --allow-scripts-pending
 
 - `package.json`、lockfile、CLI 输出和 changelog 版本一致。
 - 测试与类型检查零失败。
-- tarball 只包含 `dist/`、`docs/`、`examples/`、README、CHANGELOG、LICENSE 和必要 package metadata。
+- tarball 只包含 `dist/`、`docs/`、`examples/`、README、CHANGELOG、CONTRIBUTING、
+  SECURITY、LICENSE、`npm-shrinkwrap.json` 和必要 package metadata。
 - tarball 不包含测试 fixture、coverage、日志、凭据、`.env`、本地 History 或 backup。
 - 将 tarball 安装到空临时目录，验证 `--version`、inventory 和 Profile validate。
 - Linux、macOS、WSL 至少各完成一次真实安装、更新、移除和恢复验收后，才能宣称完整平台发布。
 - 依赖审计结果必须记录；无法在线审计时明确标记为尚未完成，而不是默认为通过。
 - `allowScripts` 只批准经过审查的精确依赖版本；pending 列表必须为空。
+- 完成 tarball 清单和隔离安装验证后，删除工作区中的 `.tgz` 与可重新生成的 `dist/`；
+  不提交本地 `node_modules/`、npm cache 或 smoke-test HOME。
 
-## 8. 首次 npm 发布与可信发布绑定
+## 8. Git/GitHub 发布流程
 
-首次占用包名需要维护者在可信终端登录 npm，并启用 2FA：
-
-```bash
-npm login
-npm whoami
-npm publish --provenance=false
-```
-
-首次发布尚未建立 OIDC 信任关系，因此必须显式关闭 provenance；这是一次性 bootstrap 例外。不要为此创建长期 automation token。
-
-首次发布成功且 `publish.yml` 已位于默认分支后，建立 GitHub Actions OIDC 信任关系：
-
-```bash
-npm trust github skills-console \
-  --file publish.yml \
-  --repo CaoLiangqiang/skills-console \
-  --allow-publish \
-  --yes
-npm trust list skills-console
-```
-
-完成绑定后不再从本地发布，也不创建或保存长期 npm 写 token。后续版本只能由 tag 触发 `publish.yml`，并使用 `package.json` 中默认启用的 provenance。仓库必须保持 public，repository URL 必须与可信发布仓库一致。
-
-## 9. Git/GitHub 发布流程
+npm Trusted Publishing 已与 `.github/workflows/publish.yml` 绑定。后续版本不从维护者电脑
+执行 `npm publish`，也不保存长期 npm 写 token；只有合并后的匹配 tag 能通过 GitHub
+Actions OIDC 发布并生成 provenance。
 
 1. 从受保护的默认分支创建发布准备分支。
 2. 更新版本、CHANGELOG 和与行为相关的文档。

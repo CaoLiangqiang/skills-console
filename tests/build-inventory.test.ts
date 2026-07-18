@@ -18,11 +18,15 @@ async function temporaryDirectory(): Promise<string> {
   return path;
 }
 
-async function writeSkill(path: string, description: string): Promise<void> {
+async function writeSkill(
+  path: string,
+  description: string,
+  name = 'shared-skill',
+): Promise<void> {
   await mkdir(path, {recursive: true});
   await writeFile(
     join(path, 'SKILL.md'),
-    `---\nname: shared-skill\ndescription: ${description}\n---\n`,
+    `---\nname: ${name}\ndescription: ${description}\n---\n`,
   );
 }
 
@@ -42,5 +46,95 @@ describe('buildInventory', () => {
     expect(group?.installations.find((item) => item.scope === 'project')?.isEffective).toBe(true);
     expect(group?.installations.find((item) => item.scope === 'user')?.isEffective).toBe(false);
     expect(inventory.diagnostics.some((item) => item.code === 'project-shadows-user')).toBe(true);
+  });
+
+  it('associates universal Agents with global symlink installs in the shared user root', async () => {
+    const homeDir = await temporaryDirectory();
+    const projectRoot = await temporaryDirectory();
+    await Promise.all([
+      mkdir(join(homeDir, '.codex'), {recursive: true}),
+      mkdir(join(homeDir, '.gemini'), {recursive: true}),
+      mkdir(join(homeDir, '.cursor'), {recursive: true}),
+      mkdir(join(homeDir, '.copilot'), {recursive: true}),
+      mkdir(join(homeDir, '.config/opencode'), {recursive: true}),
+      mkdir(join(projectRoot, '.git'), {recursive: true}),
+    ]);
+    await writeSkill(join(homeDir, '.agents/skills/shared-skill'), 'Universal global install.');
+
+    const inventory = await buildInventory({cwd: projectRoot, homeDir});
+    const installation = inventory.installations.find(
+      (item) => item.skillName === 'shared-skill' && item.scope === 'user',
+    );
+
+    expect(installation?.agentIds).toEqual([
+      'codex',
+      'cursor',
+      'gemini-cli',
+      'github-copilot',
+      'opencode',
+    ]);
+  });
+
+  it('scans global Agent roots from the effective child environment', async () => {
+    const homeDir = await temporaryDirectory();
+    const projectRoot = await temporaryDirectory();
+    const codexHome = join(homeDir, 'runtime/codex');
+    const claudeHome = join(homeDir, 'runtime/claude');
+    const configHome = join(homeDir, 'runtime/config');
+    await mkdir(join(projectRoot, '.git'), {recursive: true});
+    await Promise.all([
+      writeSkill(
+        join(codexHome, 'skills/codex-skill'),
+        'Codex override.',
+        'codex-skill',
+      ),
+      writeSkill(
+        join(claudeHome, 'skills/claude-skill'),
+        'Claude override.',
+        'claude-skill',
+      ),
+      writeSkill(
+        join(configHome, 'opencode/skills/opencode-skill'),
+        'OpenCode override.',
+        'opencode-skill',
+      ),
+      writeSkill(
+        join(configHome, 'goose/skills/goose-skill'),
+        'Goose override.',
+        'goose-skill',
+      ),
+    ]);
+
+    const inventory = await buildInventory({
+      cwd: projectRoot,
+      homeDir,
+      runtimeEnvironment: {
+        HOME: homeDir,
+        CODEX_HOME: codexHome,
+        CLAUDE_CONFIG_DIR: claudeHome,
+        XDG_CONFIG_HOME: configHome,
+      },
+    });
+
+    expect(
+      inventory.installations.map((item) => item.path).sort(),
+    ).toEqual([
+      join(claudeHome, 'skills/claude-skill'),
+      join(codexHome, 'skills/codex-skill'),
+      join(configHome, 'goose/skills/goose-skill'),
+      join(configHome, 'opencode/skills/opencode-skill'),
+    ].sort());
+    expect(
+      inventory.roots
+        .filter((root) => root.exists)
+        .map((root) => root.path)
+        .filter((path) => path.startsWith(join(homeDir, 'runtime')))
+        .sort(),
+    ).toEqual([
+      join(claudeHome, 'skills'),
+      join(codexHome, 'skills'),
+      join(configHome, 'goose/skills'),
+      join(configHome, 'opencode/skills'),
+    ].sort());
   });
 });

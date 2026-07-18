@@ -1,5 +1,7 @@
 import {createHash} from 'node:crypto';
+import {resolve} from 'node:path';
 
+import {resolveInstallTargetRoot} from '../adapters/skills-cli/target-resolver.js';
 import type {
   ProfileDiff,
   ProfileDiffEntry,
@@ -7,29 +9,105 @@ import type {
   ProfileSkill,
   SkillsProfile,
 } from '../domain/profile.js';
-import type {Inventory, SkillInstallation} from '../domain/types.js';
+import type {
+  EnvironmentInfo,
+  Inventory,
+  SkillInstallation,
+} from '../domain/types.js';
+import {normalizeSkillSource} from './source-identity.js';
 
 function id(...parts: string[]): string {
   return createHash('sha1').update(parts.join('\0')).digest('hex').slice(0, 16);
 }
 
-function normalizeSource(source: string): string {
-  const trimmed = source.trim().replace(/\.git$/, '').replace(/\/$/, '');
-  const githubShorthand = /^([a-zA-Z0-9_.-]+)\/([a-zA-Z0-9_.-]+)$/.exec(trimmed);
-  if (githubShorthand) {
-    return `github.com/${githubShorthand[1]!.toLowerCase()}/${githubShorthand[2]!.toLowerCase()}`;
-  }
+export function normalizeProfileSource(source: string, cwd = process.cwd()): string {
+  return normalizeSkillSource(source, {cwd});
+}
+
+function installationsForPhysicalTarget(
+  installations: SkillInstallation[],
+  environment: EnvironmentInfo,
+  skillName: string,
+  agentId: string,
+  scope: SkillInstallation['scope'],
+): SkillInstallation[] {
+  let target;
   try {
-    const url = new URL(trimmed.replace(/^git@([^:]+):/, 'ssh://$1/'));
-    return `${url.hostname.toLowerCase()}${url.pathname}`.replace(/\/$/, '');
+    target = resolveInstallTargetRoot(environment, agentId, scope);
   } catch {
-    return trimmed.toLowerCase();
+    return [];
   }
+  const targetPath = resolve(target.path, skillName);
+  return targetPath
+    ? installations.filter(
+        (installation) =>
+          resolve(installation.path) === targetPath ||
+          (installation.agentIds.includes(agentId) &&
+            installation.rootKind === target.kind),
+      )
+    : [];
+}
+
+function orderedAgentIds(expected: ProfileSkill, values: ReadonlySet<string>): string[] {
+  return expected.agentIds.filter((agentId) => values.has(agentId));
+}
+
+function assessMode(
+  expected: ProfileSkill,
+  installationsByAgent: ReadonlyMap<string, SkillInstallation[]>,
+  presentAgentIds: string[],
+): {
+  mismatchAgentIds: string[];
+  unknownAgentIds: string[];
+} {
+  const relevant = presentAgentIds.flatMap(
+    (agentId) => installationsByAgent.get(agentId) ?? [],
+  );
+  const independentTargets = [
+    ...new Map(relevant.map((installation) => [installation.path, installation])).values(),
+  ];
+  if (independentTargets.length === 0) {
+    return {mismatchAgentIds: [], unknownAgentIds: []};
+  }
+
+  if (expected.mode === 'copy') {
+    const allDirectories = independentTargets.every(
+      (installation) => installation.linkKind === 'directory',
+    );
+    const realPathsAreIndependent =
+      new Set(independentTargets.map((installation) => installation.realPath)).size ===
+      independentTargets.length;
+    return allDirectories && realPathsAreIndependent
+      ? {mismatchAgentIds: [], unknownAgentIds: []}
+      : {mismatchAgentIds: presentAgentIds, unknownAgentIds: []};
+  }
+
+  if (independentTargets.length === 1) {
+    // A direct symlink is observable. A single canonical directory is ambiguous:
+    // inventory lacks TargetResolver evidence proving whether an Agent-facing link
+    // should exist, so do not create a permanent false mismatch.
+    return independentTargets[0]!.linkKind === 'symlink'
+      ? {mismatchAgentIds: [], unknownAgentIds: []}
+      : {mismatchAgentIds: [], unknownAgentIds: presentAgentIds};
+  }
+
+  const shareCanonicalTarget =
+    new Set(independentTargets.map((installation) => installation.realPath)).size === 1;
+  const directoryCount = independentTargets.filter(
+    (installation) => installation.linkKind === 'directory',
+  ).length;
+  const hasAgentFacingLink = independentTargets.some(
+    (installation) => installation.linkKind === 'symlink',
+  );
+  return shareCanonicalTarget && directoryCount <= 1 && hasAgentFacingLink
+    ? {mismatchAgentIds: [], unknownAgentIds: []}
+    : {mismatchAgentIds: presentAgentIds, unknownAgentIds: []};
 }
 
 function expectedDiff(
   expected: ProfileSkill,
   actual: SkillInstallation[],
+  environment: EnvironmentInfo,
 ): ProfileDiffEntry {
   const matching = actual.filter(
     (installation) =>
@@ -37,22 +115,102 @@ function expectedDiff(
       installation.skillName === expected.name &&
       installation.scope === expected.scope,
   );
-  const actualAgents = new Set(matching.flatMap((installation) => installation.agentIds));
-  const missingAgentIds = expected.agentIds.filter((agentId) => !actualAgents.has(agentId));
+  const installationsByAgent = new Map(
+    expected.agentIds.map((agentId) => [
+      agentId,
+      installationsForPhysicalTarget(
+        matching,
+        environment,
+        expected.name,
+        agentId,
+        expected.scope,
+      ),
+    ]),
+  );
+  const missingAgentIds = expected.agentIds.filter(
+    (agentId) => installationsByAgent.get(agentId)?.length === 0,
+  );
+  const presentAgentIds = expected.agentIds.filter(
+    (agentId) => !missingAgentIds.includes(agentId),
+  );
+  const mode = assessMode(expected, installationsByAgent, presentAgentIds);
+  const modeMismatchAgentIds = mode.mismatchAgentIds;
+  const modeUnknownAgentIds = mode.unknownAgentIds;
+  const sourceUnknownAgentIds: string[] = [];
+  const sourceMismatchAgentIds: string[] = [];
+  if (expected.source) {
+    for (const agentId of presentAgentIds) {
+      const candidates = installationsByAgent.get(agentId) ?? [];
+      if (candidates.some((installation) => !installation.source)) {
+        sourceUnknownAgentIds.push(agentId);
+      } else if (
+        candidates.some(
+          (installation) =>
+            normalizeProfileSource(
+              installation.source!,
+              environment.projectRoot,
+            ) !==
+            normalizeProfileSource(expected.source!, environment.projectRoot),
+        )
+      ) {
+        sourceMismatchAgentIds.push(agentId);
+      }
+    }
+  }
+
+  const actionable = new Set<string>();
+  const blocked = new Set<string>();
+  for (const agentId of expected.agentIds) {
+    if (sourceUnknownAgentIds.includes(agentId)) {
+      blocked.add(agentId);
+    } else if (sourceMismatchAgentIds.includes(agentId)) {
+      actionable.add(agentId);
+    } else if (
+      missingAgentIds.includes(agentId) ||
+      modeMismatchAgentIds.includes(agentId)
+    ) {
+      (expected.source ? actionable : blocked).add(agentId);
+    } else if (modeUnknownAgentIds.includes(agentId)) {
+      blocked.add(agentId);
+    }
+  }
+  const actionableAgentIds = orderedAgentIds(expected, actionable);
+  const blockedAgentIds = orderedAgentIds(expected, blocked);
+
   let status: ProfileDiffStatus = 'satisfied';
-  let message = 'Desired Skill is installed for every target Agent.';
   if (missingAgentIds.length > 0) {
     status = 'missing';
-    message = `Missing for: ${missingAgentIds.join(', ')}.`;
-  } else if (expected.source) {
-    const knownSources = matching.map((item) => item.source).filter((source): source is string => Boolean(source));
-    if (knownSources.length === 0) {
-      status = 'source-unknown';
-      message = 'Installed Skill has no traceable source metadata.';
-    } else if (!knownSources.some((source) => normalizeSource(source) === normalizeSource(expected.source!))) {
-      status = 'source-mismatch';
-      message = `Expected ${expected.source}, found ${knownSources.join(', ')}.`;
-    }
+  } else if (modeMismatchAgentIds.length > 0) {
+    status = 'mode-mismatch';
+  } else if (sourceUnknownAgentIds.length > 0) {
+    status = 'source-unknown';
+  } else if (sourceMismatchAgentIds.length > 0) {
+    status = 'source-mismatch';
+  } else if (modeUnknownAgentIds.length > 0) {
+    status = 'mode-unknown';
+  }
+
+  const messages: string[] = [];
+  if (missingAgentIds.length > 0) {
+    messages.push(`Missing for: ${missingAgentIds.join(', ')}.`);
+  }
+  if (modeMismatchAgentIds.length > 0) {
+    messages.push(`Expected ${expected.mode} mode for: ${modeMismatchAgentIds.join(', ')}.`);
+  }
+  if (sourceUnknownAgentIds.length > 0) {
+    messages.push(
+      `Installed Skill has no traceable source metadata for: ${sourceUnknownAgentIds.join(', ')}.`,
+    );
+  }
+  if (sourceMismatchAgentIds.length > 0) {
+    messages.push(
+      `Installed source identity differs from the profile for: ${sourceMismatchAgentIds.join(', ')}.`,
+    );
+  }
+  if (modeUnknownAgentIds.length > 0) {
+    messages.push(
+      `Cannot prove ${expected.mode} mode from a single logical target for: ${modeUnknownAgentIds.join(', ')}.`,
+    );
   }
   return {
     id: id('expected', expected.scope, expected.name, ...expected.agentIds),
@@ -62,24 +220,42 @@ function expectedDiff(
     expected,
     actual: matching,
     missingAgentIds,
-    message,
+    modeMismatchAgentIds,
+    modeUnknownAgentIds,
+    sourceMismatchAgentIds,
+    sourceUnknownAgentIds,
+    actionableAgentIds,
+    blockedAgentIds,
+    message:
+      messages.length > 0
+        ? messages.join(' ')
+        : 'Desired Skill is installed for every target Agent.',
   };
 }
 
 function extraEntries(profile: SkillsProfile, inventory: Inventory): ProfileDiffEntry[] {
-  const scopes = new Set(profile.skills.map((skill) => skill.scope));
-  if (!profile.policy.manageUserScope) {
-    scopes.delete('user');
+  const scopes = new Set<SkillInstallation['scope']>(['project']);
+  if (profile.policy.manageUserScope) {
+    scopes.add('user');
   }
   const grouped = new Map<string, SkillInstallation[]>();
   for (const installation of inventory.installations.filter(
-    (item) => item.mutable && item.isEffective && scopes.has(item.scope),
+    (item) => item.mutable && scopes.has(item.scope),
   )) {
     const expected = profile.skills.some(
       (skill) =>
         skill.name === installation.skillName &&
         skill.scope === installation.scope &&
-        installation.agentIds.some((agentId) => skill.agentIds.includes(agentId)),
+        skill.agentIds.some(
+          (agentId) =>
+            installationsForPhysicalTarget(
+              [installation],
+              inventory.environment,
+              skill.name,
+              agentId,
+              skill.scope,
+            ).length > 0,
+        ),
     );
     if (expected) {
       continue;
@@ -96,6 +272,12 @@ function extraEntries(profile: SkillsProfile, inventory: Inventory): ProfileDiff
       scope: first.scope,
       actual,
       missingAgentIds: [],
+      modeMismatchAgentIds: [],
+      modeUnknownAgentIds: [],
+      sourceMismatchAgentIds: [],
+      sourceUnknownAgentIds: [],
+      actionableAgentIds: [],
+      blockedAgentIds: [],
       message: profile.policy.removeExtras
         ? 'Installed Skill is not declared and policy allows removal.'
         : 'Installed Skill is not declared; removal policy is disabled.',
@@ -106,24 +288,31 @@ function extraEntries(profile: SkillsProfile, inventory: Inventory): ProfileDiff
 export function diffProfile(profile: SkillsProfile, inventory: Inventory): ProfileDiff {
   const expectedEntries = profile.skills
     .filter((skill) => profile.policy.manageUserScope || skill.scope !== 'user')
-    .map((skill) => expectedDiff(skill, inventory.installations));
+    .map((skill) => expectedDiff(skill, inventory.installations, inventory.environment));
   const entries = [...expectedEntries, ...extraEntries(profile, inventory)].sort(
     (a, b) => a.status.localeCompare(b.status) || a.skillName.localeCompare(b.skillName),
   );
   const summary = {
     satisfied: entries.filter((entry) => entry.status === 'satisfied').length,
-    missing: entries.filter((entry) => entry.status === 'missing').length,
-    sourceMismatch: entries.filter((entry) => entry.status === 'source-mismatch').length,
-    sourceUnknown: entries.filter((entry) => entry.status === 'source-unknown').length,
+    missing: entries.filter((entry) => entry.missingAgentIds.length > 0).length,
+    modeMismatch: entries.filter((entry) => entry.modeMismatchAgentIds.length > 0).length,
+    modeUnknown: entries.filter((entry) => entry.modeUnknownAgentIds.length > 0).length,
+    sourceMismatch: entries.filter((entry) => entry.sourceMismatchAgentIds.length > 0).length,
+    sourceUnknown: entries.filter((entry) => entry.sourceUnknownAgentIds.length > 0).length,
     extra: entries.filter((entry) => entry.status === 'extra').length,
   };
+  const hasActionableChanges =
+    entries.some((entry) => entry.actionableAgentIds.length > 0) ||
+    (profile.policy.removeExtras && summary.extra > 0);
+  const hasBlockedChanges = entries.some((entry) => entry.blockedAgentIds.length > 0);
+  const hasDrift = hasActionableChanges || hasBlockedChanges;
   return {
     profile,
     entries,
     summary,
-    hasChanges:
-      summary.missing > 0 ||
-      summary.sourceMismatch > 0 ||
-      (profile.policy.removeExtras && summary.extra > 0),
+    hasDrift,
+    hasActionableChanges,
+    hasBlockedChanges,
+    hasChanges: hasActionableChanges,
   };
 }
