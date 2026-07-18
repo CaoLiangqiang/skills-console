@@ -157,7 +157,8 @@ drift 编译为安装、移除或跳过计划并顺序执行：
 - 来源未知时拒绝覆盖；
 - 可执行 Agent 与来源/模式证据不足的 Agent 分开计划，blocked 目标不会被自动覆盖；
 - Apply 在生成命令前计算实际物理 MutationFootprint；actionable 路径与 blocked
-  安装的 `path`、`realPath` 或预期 target 重叠时整组 fail closed；
+  安装的 `path`、`realPath` 或预期 target 会先按现有节点/最近父目录 canonicalize；
+  包括 macOS `/var`/`/private/var` 别名在内的物理重叠会让整组写入 fail closed；
 - 安装模式按独立目标路径的 `linkKind`/`realPath` 拓扑判断；单一逻辑根无法证明
   symlink 模式时报告 unknown，而不是误报 mismatch；
 - 默认不删除 extra，只有 `removeExtras: true` 才生成移除计划；

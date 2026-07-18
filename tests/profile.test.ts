@@ -1,4 +1,11 @@
-import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 
@@ -643,6 +650,11 @@ describe('Skills profiles', () => {
     };
 
     const diff = diffProfile(profile, inventory);
+    const aliasRoot = await temporaryDirectory();
+    const projectAlias = join(aliasRoot, 'project-alias');
+    await symlink(projectRoot, projectAlias, 'dir');
+    inventory.environment.projectRoot = projectAlias;
+    inventory.environment.cwd = projectAlias;
     const plan = buildProfileApplyPlan(diff, inventory);
     const expectedEntry = diff.entries.find((entry) => entry.expected);
 

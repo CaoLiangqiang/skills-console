@@ -1,4 +1,6 @@
 import {randomUUID} from 'node:crypto';
+import {realpathSync} from 'node:fs';
+import {basename, dirname, resolve} from 'node:path';
 
 import {
   buildInstallPlan,
@@ -46,6 +48,23 @@ export interface ApplyProfilePlanOptions {
   lockOptions?: AcquireWriteLockOptions;
 }
 
+function physicalPathKey(path: string): string {
+  let cursor = resolve(path);
+  const missingSegments: string[] = [];
+  while (true) {
+    try {
+      return resolve(realpathSync.native(cursor), ...missingSegments);
+    } catch {
+      const parent = dirname(cursor);
+      if (parent === cursor) {
+        return resolve(path);
+      }
+      missingSegments.unshift(basename(cursor));
+      cursor = parent;
+    }
+  }
+}
+
 export function buildProfileApplyPlan(
   diff: ProfileDiff,
   inventory: Inventory,
@@ -64,7 +83,7 @@ export function buildProfileApplyPlan(
           });
         const actionablePaths = new Set(
           resolveInstallMutationFootprint(command, inventory.environment).paths.map(
-            (item) => item.path,
+            (item) => physicalPathKey(item.path),
           ),
         );
         const blockedCurrentPaths = entry.actual
@@ -87,7 +106,7 @@ export function buildProfileApplyPlan(
               ).paths.map((item) => item.path)
             : [];
         const overlapsBlockedTarget = [...blockedCurrentPaths, ...blockedExpectedPaths].some(
-          (path) => actionablePaths.has(path),
+          (path) => actionablePaths.has(physicalPathKey(path)),
         );
         if (overlapsBlockedTarget) {
           return [

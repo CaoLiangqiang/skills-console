@@ -1,4 +1,11 @@
-import {mkdtemp, mkdir, rm, symlink, writeFile} from 'node:fs/promises';
+import {
+  mkdtemp,
+  mkdir,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 
@@ -70,7 +77,7 @@ describe('scanSkillRoot', () => {
 
     expect(result.installations).toHaveLength(1);
     expect(result.installations[0]?.linkKind).toBe('symlink');
-    expect(result.installations[0]?.realPath).toBe(source);
+    expect(result.installations[0]?.realPath).toBe(await realpath(source));
   });
 
   it('marks installations read-only when the root is not writable', async () => {

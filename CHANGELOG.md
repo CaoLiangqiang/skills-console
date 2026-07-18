@@ -45,6 +45,8 @@
   共享 source lock 的问题；此类计划现在在启动上游进程前 fail closed。
 - 修复上游静默返回 `0` 的空 Remove 被记为成功的问题；Snapshot 未观察到任何目标变化时
   现在明确记录为 no-op failure。
+- 修复 macOS `/var` 与 `/private/var` 路径别名可能绕过 Profile blocked realPath 重叠
+  检查的问题；物理路径比较现在解析现有节点或最近已存在父目录的 canonical realpath。
 - 修复窄终端内容和 Footer 溢出、隐藏快捷键仍可触发，以及 History legacy 恢复入口不够
   明确的问题。
 
