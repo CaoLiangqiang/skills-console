@@ -181,8 +181,8 @@ npm approve-scripts --allow-scripts-pending
 
 - `package.json`、lockfile、CLI 输出和 changelog 版本一致。
 - 测试与类型检查零失败。
-- tarball 只包含 `dist/`、`docs/`、`examples/`、README、CHANGELOG、CONTRIBUTING、
-  SECURITY、LICENSE、`npm-shrinkwrap.json` 和必要 package metadata。
+- tarball 只包含 `dist/`、`docs/`、`examples/`、中英文 README、CHANGELOG、
+  CONTRIBUTING、SECURITY、LICENSE、`npm-shrinkwrap.json` 和必要 package metadata。
 - tarball 不包含测试 fixture、coverage、日志、凭据、`.env`、本地 History 或 backup。
 - 将 tarball 安装到空临时目录，验证 `--version`、inventory 和 Profile validate。
 - Linux、macOS、WSL 至少各完成一次真实安装、更新、移除和恢复验收后，才能宣称完整平台发布。

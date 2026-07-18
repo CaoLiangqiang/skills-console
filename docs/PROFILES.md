@@ -96,7 +96,8 @@ skills-console profile validate [path]
 skills-console profile diff [path] [--json]
 ```
 
-默认路径为当前项目根的 `skills-profile.json`。Export 默认只输出项目作用域；`--include-user` 将用户安装也写入 Profile。
+CLI 默认路径为当前工作目录的 `./skills-profile.json`；TUI 默认使用 Inventory 识别到的
+项目根。Export 默认只输出项目作用域；`--include-user` 将用户安装也写入 Profile。
 
 `profile diff` 在期望状态满足时退出 `0`，存在可执行或 blocked drift 时退出 `2`，配置或运行错误退出 `1`。JSON 输出适合 CI 消费，但消费者应固定 Skills Console 版本并容忍新增字段。
 

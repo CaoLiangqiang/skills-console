@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="340" viewBox="0 0 1200 340" role="img" aria-labelledby="title desc">
+  <title id="title">Skills Console safe change workflow</title>
+  <desc id="desc">The workflow scans local Agent directories, builds and reviews an exact plan, creates a snapshot, executes through the pinned backend, verifies the filesystem, records history, and only restores when conflict checks pass.</desc>
+  <defs>
+    <linearGradient id="bg" x1="40" y1="30" x2="1160" y2="320" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#0C1727"/>
+      <stop offset="1" stop-color="#101B2F"/>
+    </linearGradient>
+    <linearGradient id="line" x1="76" y1="0" x2="1124" y2="0" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#77E6C5"/>
+      <stop offset="0.52" stop-color="#6CB6FF"/>
+      <stop offset="1" stop-color="#A78BFA"/>
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-30%" width="140%" height="180%">
+      <feDropShadow dx="0" dy="9" stdDeviation="10" flood-color="#030814" flood-opacity="0.46"/>
+    </filter>
+  </defs>
+
+  <rect width="1200" height="340" rx="24" fill="url(#bg)"/>
+  <path d="M74 41H1126" stroke="#2B3D57" stroke-width="1"/>
+  <text x="74" y="30" fill="#7186A3" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" letter-spacing="1.5">EVIDENCE-BASED CHANGE PIPELINE</text>
+
+  <path d="M136 157H1064" stroke="url(#line)" stroke-width="3" opacity="0.58"/>
+
+  <g font-family="Inter, ui-sans-serif, system-ui, sans-serif" text-anchor="middle">
+    <g transform="translate(136 157)" filter="url(#shadow)">
+      <circle r="43" fill="#122A30" stroke="#3B7A70" stroke-width="2"/>
+      <path d="M-12-10H12M-12 0H7M-12 10H12" stroke="#77E6C5" stroke-width="2.5" stroke-linecap="round"/>
+      <text y="70" fill="#E7F1F8" font-size="14" font-weight="650">Scan</text>
+      <text y="89" fill="#7187A5" font-size="11">Local truth</text>
+    </g>
+
+    <g transform="translate(291 157)" filter="url(#shadow)">
+      <circle r="43" fill="#12243A" stroke="#315F8E" stroke-width="2"/>
+      <path d="M-14-12H13V12H-14ZM-8-5H7M-8 1H7M-8 7H3" fill="none" stroke="#6CB6FF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+      <text y="70" fill="#E7F1F8" font-size="14" font-weight="650">Plan</text>
+      <text y="89" fill="#7187A5" font-size="11">Exact targets</text>
+    </g>
+
+    <g transform="translate(446 157)" filter="url(#shadow)">
+      <circle r="43" fill="#16233A" stroke="#3E5F8C" stroke-width="2"/>
+      <path d="M-15 0L-5 10L16-12" fill="none" stroke="#82BFFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+      <text y="70" fill="#E7F1F8" font-size="14" font-weight="650">Review</text>
+      <text y="89" fill="#7187A5" font-size="11">Explicit consent</text>
+    </g>
+
+    <g transform="translate(601 157)" filter="url(#shadow)">
+      <circle r="43" fill="#1C223C" stroke="#545C91" stroke-width="2"/>
+      <path d="M-14-10H10L15-5V14H-14ZM10-10V-5H15M-8 3H8M-8 9H5" fill="none" stroke="#B3ADFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+      <text y="70" fill="#E7F1F8" font-size="14" font-weight="650">Snapshot</text>
+      <text y="89" fill="#7187A5" font-size="11">Before state</text>
+    </g>
+
+    <g transform="translate(756 157)" filter="url(#shadow)">
+      <circle r="43" fill="#241F3B" stroke="#68548F" stroke-width="2"/>
+      <path d="M-13-7L0-15L13-7V8L0 16L-13 8ZM0-15V0M-13-7L0 0L13-7" fill="none" stroke="#B69AF7" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+      <text y="70" fill="#E7F1F8" font-size="14" font-weight="650">Execute</text>
+      <text y="89" fill="#7187A5" font-size="11">Guarded execution</text>
+    </g>
+
+    <g transform="translate(911 157)" filter="url(#shadow)">
+      <circle r="43" fill="#18253B" stroke="#4B638B" stroke-width="2"/>
+      <circle r="14" fill="none" stroke="#8EB9F2" stroke-width="2.2"/>
+      <path d="M10 10L20 20M-6 0L-1 5L8-5" fill="none" stroke="#8EB9F2" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+      <text y="70" fill="#E7F1F8" font-size="14" font-weight="650">Verify</text>
+      <text y="89" fill="#7187A5" font-size="11">Filesystem proof</text>
+    </g>
+
+    <g transform="translate(1066 157)" filter="url(#shadow)">
+      <circle r="43" fill="#20213A" stroke="#635786" stroke-width="2"/>
+      <path d="M-13-8H13V11H-13ZM-7-14H7V-8M-7-1H7M-7 5H3" fill="none" stroke="#B8A3EB" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+      <text y="70" fill="#E7F1F8" font-size="14" font-weight="650">History</text>
+      <text y="89" fill="#7187A5" font-size="11">Audit evidence</text>
+    </g>
+  </g>
+
+  <g transform="translate(74 289)">
+    <rect width="1052" height="30" rx="8" fill="#0A1422" stroke="#253853"/>
+    <circle cx="17" cy="15" r="4" fill="#77E6C5"/>
+    <text x="30" y="20" fill="#8CA1BD" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">SAFE RESTORE</text>
+    <path d="M226 15H252" stroke="#48617D"/>
+    <text x="268" y="20" fill="#8095B2" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">path boundary</text>
+    <text x="389" y="20" fill="#405570" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">+</text>
+    <text x="412" y="20" fill="#8095B2" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">post-state fingerprint</text>
+    <text x="572" y="20" fill="#405570" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">+</text>
+    <text x="595" y="20" fill="#8095B2" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">backup integrity</text>
+    <text x="724" y="20" fill="#405570" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">+</text>
+    <text x="747" y="20" fill="#8095B2" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">control state</text>
+    <rect x="897" y="6" width="139" height="18" rx="9" fill="#17332F"/>
+    <text x="966.5" y="19" fill="#AEE7D7" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10">PASS OR FAIL CLOSED</text>
+  </g>
+</svg>
