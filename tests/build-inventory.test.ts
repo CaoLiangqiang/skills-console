@@ -75,6 +75,87 @@ describe('buildInventory', () => {
     ]);
   });
 
+  it('keeps same-named Skills from different plugins in separate Inventory groups', async () => {
+    const homeDir = await temporaryDirectory();
+    const projectRoot = await temporaryDirectory();
+    await mkdir(join(homeDir, '.codex'), {recursive: true});
+    await mkdir(join(projectRoot, '.git'), {recursive: true});
+    await writeSkill(
+      join(
+        homeDir,
+        '.codex/plugins/cache/openai-curated-remote/data-analytics/1.0.0/skills/index',
+      ),
+      'Data Analytics router.',
+      'index',
+    );
+    await writeSkill(
+      join(
+        homeDir,
+        '.codex/plugins/cache/openai-curated-remote/product-design/2.0.0/skills/index',
+      ),
+      'Product Design router.',
+      'index',
+    );
+    await writeSkill(
+      join(projectRoot, '.agents/skills/index'),
+      'Project-local router.',
+      'index',
+    );
+
+    const inventory = await buildInventory({cwd: projectRoot, homeDir});
+
+    expect(inventory.skills.map((item) => item.name)).toEqual([
+      'data-analytics:index',
+      'index',
+      'product-design:index',
+    ]);
+    expect(
+      inventory.installations
+        .filter((item) => item.rootKind === 'plugin-cache')
+        .map((item) => ({
+          inventoryName: item.inventoryName,
+          skillName: item.skillName,
+        })),
+    ).toEqual([
+      {inventoryName: 'data-analytics:index', skillName: 'index'},
+      {inventoryName: 'product-design:index', skillName: 'index'},
+    ]);
+    expect(
+      inventory.diagnostics.some((item) => item.code === 'duplicate-effective-skill'),
+    ).toBe(false);
+  });
+
+  it('still reports two physical versions of the same plugin Skill', async () => {
+    const homeDir = await temporaryDirectory();
+    const projectRoot = await temporaryDirectory();
+    await mkdir(join(homeDir, '.codex'), {recursive: true});
+    await mkdir(join(projectRoot, '.git'), {recursive: true});
+    for (const version of ['1.0.0', '2.0.0']) {
+      await writeSkill(
+        join(
+          homeDir,
+          `.codex/plugins/cache/openai-curated-remote/data-analytics/${version}/skills/index`,
+        ),
+        `Data Analytics router ${version}.`,
+        'index',
+      );
+    }
+
+    const inventory = await buildInventory({cwd: projectRoot, homeDir});
+    const duplicate = inventory.diagnostics.find(
+      (item) => item.code === 'duplicate-effective-skill',
+    );
+
+    expect(inventory.skills.map((item) => item.name)).toEqual([
+      'data-analytics:index',
+    ]);
+    expect(duplicate?.skillName).toBe('data-analytics:index');
+    expect(duplicate?.message).toContain('codex:data-analytics:index');
+    expect(duplicate?.path).toContain(
+      '.codex/plugins/cache/openai-curated-remote/data-analytics/',
+    );
+  });
+
   it('scans global Agent roots from the effective child environment', async () => {
     const homeDir = await temporaryDirectory();
     const projectRoot = await temporaryDirectory();

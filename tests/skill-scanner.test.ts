@@ -64,7 +64,53 @@ describe('scanSkillRoot', () => {
       'correct-name',
       'manifest-name',
     ]);
+    expect(result.installations.map((item) => item.inventoryName)).toEqual([
+      'correct-name',
+      'manifest-name',
+    ]);
     expect(result.diagnostics.some((item) => item.code === 'name-directory-mismatch')).toBe(true);
+  });
+
+  it('uses a stable plugin namespace without changing the manifest Skill name', async () => {
+    const path = await temporaryDirectory();
+    await writeSkill(
+      join(path, 'openai-curated-remote/data-analytics/1.0.0/skills'),
+      'index',
+    );
+    await writeSkill(
+      join(path, 'openai-curated-remote/product-design/2.0.0/skills'),
+      'index',
+    );
+    const invalidPath = join(
+      path,
+      'openai-curated-remote/data-analytics/1.0.0/skills/invalid-index',
+    );
+    await mkdir(invalidPath, {recursive: true});
+    await writeFile(
+      join(invalidPath, 'SKILL.md'),
+      `---\nname: index\ndescription: ${'x'.repeat(1025)}\n---\n`,
+    );
+
+    const result = await scanSkillRoot({
+      ...root(path),
+      kind: 'plugin-cache',
+      mutable: false,
+      maxDepth: 9,
+    });
+
+    expect(
+      result.installations.map((item) => ({
+        inventoryName: item.inventoryName,
+        skillName: item.skillName,
+      })),
+    ).toEqual([
+      {inventoryName: 'data-analytics:index', skillName: 'index'},
+      {inventoryName: 'data-analytics:index', skillName: 'index'},
+      {inventoryName: 'product-design:index', skillName: 'index'},
+    ]);
+    expect(
+      result.diagnostics.find((item) => item.code === 'invalid-manifest')?.skillName,
+    ).toBe('data-analytics:index');
   });
 
   it('follows a skill symlink and records its link type', async () => {

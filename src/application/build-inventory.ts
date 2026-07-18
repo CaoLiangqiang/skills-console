@@ -19,13 +19,17 @@ function diagnostic(input: Omit<Diagnostic, 'id'>): Diagnostic {
   return {id: stableId(input.code, input.path ?? '', input.message), ...input};
 }
 
+function inventoryName(installation: SkillInstallation): string {
+  return installation.inventoryName ?? installation.skillName;
+}
+
 function markEffectiveInstallations(installations: SkillInstallation[]): Diagnostic[] {
   const diagnostics: Diagnostic[] = [];
   const byAgentAndName = new Map<string, SkillInstallation[]>();
 
   for (const installation of installations) {
     for (const agentId of installation.agentIds) {
-      const key = `${agentId}:${installation.skillName}`;
+      const key = `${agentId}:${inventoryName(installation)}`;
       byAgentAndName.set(key, [...(byAgentAndName.get(key) ?? []), installation]);
     }
   }
@@ -40,20 +44,20 @@ function markEffectiveInstallations(installations: SkillInstallation[]): Diagnos
 
     const uniqueEffectivePaths = new Set(effective.map((item) => item.realPath));
     if (uniqueEffectivePaths.size > 1) {
-      const skillName = matches[0]?.skillName;
+      const skillName = matches[0] ? inventoryName(matches[0]) : undefined;
       diagnostics.push(
         diagnostic({
           code: 'duplicate-effective-skill',
           severity: 'warning',
           message: `${key} resolves to ${uniqueEffectivePaths.size} different physical copies.`,
-          path: undefined,
+          path: effective[0]?.path,
           skillName,
         }),
       );
     }
 
     if (projectMatches.length > 0 && matches.some((item) => item.scope === 'user')) {
-      const skillName = matches[0]?.skillName;
+      const skillName = matches[0] ? inventoryName(matches[0]) : undefined;
       diagnostics.push(
         diagnostic({
           code: 'project-shadows-user',
@@ -73,8 +77,9 @@ function groupSkills(installations: SkillInstallation[]): SkillGroup[] {
   const grouped = new Map<string, SkillInstallation[]>();
 
   for (const installation of installations) {
-    grouped.set(installation.skillName, [
-      ...(grouped.get(installation.skillName) ?? []),
+    const name = inventoryName(installation);
+    grouped.set(name, [
+      ...(grouped.get(name) ?? []),
       installation,
     ]);
   }

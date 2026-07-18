@@ -38,4 +38,19 @@ description: ''
     expect(manifest.valid).toBe(false);
     expect(manifest.errors).toHaveLength(2);
   });
+
+  it('reports the actual description length without changing the invalid value', () => {
+    const description = 'x'.repeat(1025);
+    const manifest = parseSkillManifest(`---
+name: too-long
+description: ${description}
+---
+`);
+
+    expect(manifest.valid).toBe(false);
+    expect(manifest.description).toBe(description);
+    expect(manifest.errors).toContain(
+      'Description is 1025 characters; maximum is 1024.',
+    );
+  });
 });

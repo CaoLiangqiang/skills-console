@@ -65,7 +65,9 @@ export function parseSkillManifest(content: string): SkillManifest {
   if (!description) {
     errors.push('Missing required description field.');
   } else if (description.length > 1024) {
-    errors.push('Description exceeds 1024 characters.');
+    errors.push(
+      `Description is ${description.length} characters; maximum is 1024.`,
+    );
   }
 
   return {

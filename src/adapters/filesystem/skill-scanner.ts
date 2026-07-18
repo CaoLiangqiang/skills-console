@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import {lstat, readFile, readdir, realpath, stat} from 'node:fs/promises';
-import {basename, join} from 'node:path';
+import {basename, join, relative, sep} from 'node:path';
 
 import type {
   Diagnostic,
@@ -26,6 +26,21 @@ function diagnostic(input: Omit<Diagnostic, 'id'>): Diagnostic {
     id: stableId(input.code, input.path ?? '', input.skillName ?? '', input.message),
     ...input,
   };
+}
+
+function inventoryName(root: SkillRoot, path: string, skillName: string): string {
+  if (root.kind !== 'plugin-cache') {
+    return skillName;
+  }
+
+  const pathSegments = relative(root.path, path).split(sep).filter(Boolean);
+  const skillsDirectoryIndex = pathSegments.lastIndexOf('skills');
+  const pluginName =
+    skillsDirectoryIndex >= 2
+      ? pathSegments[skillsDirectoryIndex - 2]
+      : undefined;
+
+  return pluginName ? `${pluginName}:${skillName}` : skillName;
 }
 
 async function exists(path: string): Promise<boolean> {
@@ -97,13 +112,14 @@ export async function scanSkillRoot(root: SkillRoot): Promise<ScanResult> {
         const manifest = parseSkillManifest(content);
         const directoryName = basename(path);
         const skillName = manifest.name ?? directoryName;
+        const qualifiedInventoryName = inventoryName(root, path, skillName);
         const itemDiagnostics: Diagnostic[] = manifest.errors.map((message) =>
           diagnostic({
             code: 'invalid-manifest',
             severity: 'error',
             message,
             path: manifestPath,
-            skillName,
+            skillName: qualifiedInventoryName,
           }),
         );
 
@@ -114,7 +130,7 @@ export async function scanSkillRoot(root: SkillRoot): Promise<ScanResult> {
               severity: 'warning',
               message: `Manifest name "${manifest.name}" does not match directory "${directoryName}".`,
               path: manifestPath,
-              skillName,
+              skillName: qualifiedInventoryName,
             }),
           );
         }
@@ -122,6 +138,7 @@ export async function scanSkillRoot(root: SkillRoot): Promise<ScanResult> {
         installations.push({
           id: stableId(root.id, path),
           skillName,
+          inventoryName: qualifiedInventoryName,
           directoryName,
           description: manifest.description ?? 'No description available.',
           manifestPath,
@@ -145,7 +162,7 @@ export async function scanSkillRoot(root: SkillRoot): Promise<ScanResult> {
             severity: 'error',
             message: error instanceof Error ? error.message : 'Unable to read SKILL.md.',
             path: manifestPath,
-            skillName: basename(path),
+            skillName: inventoryName(root, path, basename(path)),
           }),
         );
       }
@@ -187,7 +204,11 @@ export async function scanSkillRoot(root: SkillRoot): Promise<ScanResult> {
   }
 
   await visitDirectory(root.path, 0, new Set());
-  installations.sort((a, b) => a.skillName.localeCompare(b.skillName));
+  installations.sort(
+    (a, b) =>
+      (a.inventoryName ?? a.skillName).localeCompare(b.inventoryName ?? b.skillName) ||
+      a.path.localeCompare(b.path),
+  );
   return {installations, diagnostics};
 }
 

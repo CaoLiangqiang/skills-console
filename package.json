@@ -1,6 +1,6 @@
 {
   "name": "skills-console",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "A local-first TUI and CLI control plane for Agent Skills, backed by bundled skills@1.5.17.",
   "author": {
     "name": "CaoLiangqiang",
@@ -20,6 +20,7 @@
     "CONTRIBUTING.md",
     "SECURITY.md",
     "npm-shrinkwrap.json",
+    "scripts/publish-shrinkwrap.mjs",
     "LICENSE"
   ],
   "license": "MIT",
@@ -47,7 +48,8 @@
     "dev": "node --import tsx src/cli.tsx",
     "start": "node dist/cli.js",
     "build": "tsc -p tsconfig.json",
-    "prepack": "npm run build",
+    "prepack": "npm run build && node scripts/publish-shrinkwrap.mjs prepare",
+    "postpack": "node scripts/publish-shrinkwrap.mjs cleanup",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run"
   },

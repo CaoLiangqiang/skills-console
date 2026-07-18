@@ -83,42 +83,75 @@ function pathBelongsTo(path: string, rootPath: string, platform: NodeJS.Platform
 
 export type DiagnosticOwnership = 'local' | 'managed-upstream';
 
+function diagnosticRootKinds(
+  diagnostic: Diagnostic,
+  inventory: Inventory,
+): RootKind[] {
+  const directInstallations = inventory.installations.filter((candidate) =>
+    candidate.diagnostics.some((item) => item.id === diagnostic.id),
+  );
+  return [
+    ...new Set(
+      directInstallations.length > 0
+        ? directInstallations.map((candidate) => candidate.rootKind)
+        : diagnostic.path
+          ? [
+              ...inventory.installations
+                .filter((candidate) =>
+                  pathBelongsTo(
+                    diagnostic.path as string,
+                    candidate.path,
+                    inventory.environment.platform,
+                  ),
+                )
+                .map((candidate) => candidate.rootKind),
+              ...inventory.roots
+                .filter((candidate) =>
+                  pathBelongsTo(
+                    diagnostic.path as string,
+                    candidate.path,
+                    inventory.environment.platform,
+                  ),
+                )
+                .map((candidate) => candidate.kind),
+            ]
+          : [],
+    ),
+  ];
+}
+
 export function diagnosticOwnership(
   diagnostic: Diagnostic,
   inventory: Inventory,
 ): DiagnosticOwnership {
-  const directInstallations = inventory.installations.filter((candidate) =>
-    candidate.diagnostics.some((item) => item.id === diagnostic.id),
-  );
-  const matchingKinds =
-    directInstallations.length > 0
-      ? directInstallations.map((candidate) => candidate.rootKind)
-      : diagnostic.path
-        ? [
-            ...inventory.installations
-              .filter((candidate) =>
-                pathBelongsTo(
-                  diagnostic.path as string,
-                  candidate.path,
-                  inventory.environment.platform,
-                ),
-              )
-              .map((candidate) => candidate.rootKind),
-            ...inventory.roots
-              .filter((candidate) =>
-                pathBelongsTo(
-                  diagnostic.path as string,
-                  candidate.path,
-                  inventory.environment.platform,
-                ),
-              )
-              .map((candidate) => candidate.kind),
-          ]
-        : [];
-
+  const matchingKinds = diagnosticRootKinds(diagnostic, inventory);
   return matchingKinds.length > 0 && matchingKinds.every(isManagedRootKind)
     ? 'managed-upstream'
     : 'local';
+}
+
+export function diagnosticManagedKind(
+  diagnostic: Diagnostic,
+  inventory: Inventory,
+): 'plugin-cache' | 'system' | undefined {
+  if (diagnosticOwnership(diagnostic, inventory) !== 'managed-upstream') {
+    return undefined;
+  }
+  const matchingKinds = diagnosticRootKinds(diagnostic, inventory);
+  if (matchingKinds.every((kind) => kind === 'plugin-cache')) {
+    return 'plugin-cache';
+  }
+  if (matchingKinds.every((kind) => kind === 'system')) {
+    return 'system';
+  }
+  return undefined;
+}
+
+export function diagnosticContextLabel(diagnostic: Diagnostic): string {
+  const subject = diagnostic.skillName
+    ? `Skill ${diagnostic.skillName}`
+    : diagnostic.code;
+  return diagnostic.path ? `${subject} · ${diagnostic.path}` : subject;
 }
 
 export interface InventoryHealthSummary {

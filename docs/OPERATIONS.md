@@ -1,13 +1,13 @@
 # Skills Console 运维与发布手册
 
-本文是 `0.5.0` 的安装、运行、恢复和版本发布 runbook。产品能力见
+本文是 `0.5.1` 的安装、运行、恢复和版本发布 runbook。产品能力见
 [PRODUCT](PRODUCT.md)，架构与安全边界见 [ARCHITECTURE](ARCHITECTURE.md)。
 
 ## 1. 交付基线
 
 正式交付形态包括：
 
-- Git 源码与 `npm-shrinkwrap.json`；
+- Git 源码与完整开发用 `package-lock.json`；
 - 经 `tsc` 生成的 Node.js ESM CLI/TUI；
 - 由 `npm pack` 生成、可在隔离环境安装的 tarball；
 - README、架构、Profile 协议、运维手册和 changelog；
@@ -15,7 +15,7 @@
 
 | 项目 | 发布基线 |
 | --- | --- |
-| 版本 | `0.5.0` |
+| 版本 | `0.5.1` |
 | 运行时 | Node.js `>=22`、npm `>=10` |
 | 发布工具链 | Node.js `24`、npm `11.16.0` |
 | 固定写操作后端 | `skills@1.5.17` |
@@ -36,7 +36,7 @@ npm run build
 node dist/cli.js --version
 ```
 
-`npm ci` 优先使用随源码提交的 `npm-shrinkwrap.json`。普通用户运行已发布 CLI 可使用
+`npm ci` 使用随源码提交的完整 `package-lock.json`。普通用户运行已发布 CLI 可使用
 npm 10 及以上；执行完整发布门禁的维护者应使用 `packageManager` 声明的 npm 11.16.0，
 因为 `approve-scripts` 和发布清单验证依赖该工具链。
 
@@ -44,7 +44,7 @@ npm 10 及以上；执行完整发布门禁的维护者应使用 `packageManager
 
 ```bash
 npm pack
-npm install --global ./skills-console-0.5.0.tgz
+npm install --global ./skills-console-0.5.1.tgz
 skills-console --version
 ```
 
@@ -55,9 +55,14 @@ shrinkwrap 固定的依赖版本。
 从 npm 安装：
 
 ```bash
-npx skills-console
 npm install --global skills-console
+npx --yes --prefer-offline skills-console@latest
 ```
+
+日常使用建议全局安装一次；`npx` 的首次运行仍需下载包和运行依赖。v0.5.1 发布制品只携带
+生产依赖 shrinkwrap，不再让 npx 安装 TypeScript、Vitest、Vite 等开发工具。升级前形成
+的旧 npx 缓存不会自动清理，可先运行 `npm cache npx ls`，确认 key 后再运行
+`npm cache npx info <key>` 和 `npm cache npx rm <key>`。
 
 不要以 root 运行 TUI。相同 dataRoot 的写操作会自动串行化；不要用不同自定义 dataRoot
 同时管理同一组 Skill 根，因为两个锁域之间无法互斥。
@@ -142,6 +147,11 @@ rescue snapshot，`state.json` 保存路径 revision。恢复优先通过 TUI �
 
 先运行 `skills-console inventory --json`，按 diagnostics 中的 `path` 和 `code` 定位。无权限、无效 frontmatter 或断链不会阻塞其他根扫描。Doctor 只对目录名不一致提供自动修复；其他问题应在来源或 Agent 目录中人工处理。
 
+Codex 插件缓存使用 `插件名:Skill 名` 作为 Inventory 身份；例如
+`data-analytics:index` 与 `product-design:index` 是两个合法且独立的 Skill。插件缓存中
+description 超过 1024 字符属于上游 manifest 问题：不要直接编辑 cache，先更新或重装
+插件，仍存在时带上 Doctor 显示的 Skill、实际长度和路径报告上游。
+
 ### 外部命令退出 0 但状态未变化
 
 Skills Console 会识别已知 no-op 文本并判为失败，再复扫文件系统。检查 History 的脱敏日志、所选作用域和 Agent；不要只依赖上游退出码。
@@ -182,9 +192,13 @@ npm approve-scripts --allow-scripts-pending
 - `package.json`、lockfile、CLI 输出和 changelog 版本一致。
 - 测试与类型检查零失败。
 - tarball 只包含 `dist/`、`docs/`、`examples/`、中英文 README、CHANGELOG、
-  CONTRIBUTING、SECURITY、LICENSE、`npm-shrinkwrap.json` 和必要 package metadata。
+  CONTRIBUTING、SECURITY、LICENSE、生产用 `npm-shrinkwrap.json`、发布辅助脚本和必要
+  package metadata。
+- 源码 `package-lock.json` 必须包含完整开发树；tarball 的 `npm-shrinkwrap.json` 不得
+  包含根 `devDependencies` 或任何 `dev: true` entry，且必须保留每个直接运行依赖。
 - tarball 不包含测试 fixture、coverage、日志、凭据、`.env`、本地 History 或 backup。
-- 将 tarball 安装到空临时目录，验证 `--version`、inventory 和 Profile validate。
+- 将 tarball 以普通项目依赖形态安装到空临时目录，验证 `--version`、inventory 和
+  Profile validate，并确认安装树不含 `typescript`、`vitest`、`tsx`。
 - Linux、macOS、WSL 至少各完成一次真实安装、更新、移除和恢复验收后，才能宣称完整平台发布。
 - 依赖审计结果必须记录；无法在线审计时明确标记为尚未完成，而不是默认为通过。
 - `allowScripts` 只批准经过审查的精确依赖版本；pending 列表必须为空。

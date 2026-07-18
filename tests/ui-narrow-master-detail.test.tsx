@@ -230,6 +230,34 @@ function initialData(): AppInitialData {
   };
 }
 
+function duplicateDiagnosticData(): AppInitialData {
+  const data = initialData();
+  const message = 'Description is 1280 characters; maximum is 1024.';
+  const local: Diagnostic = {
+    id: 'local-description',
+    code: 'invalid-manifest',
+    severity: 'error',
+    message,
+    path: '/project/.agents/skills/local-skill/SKILL.md',
+    skillName: 'local-skill',
+  };
+  const upstream: Diagnostic = {
+    id: 'upstream-description',
+    code: 'invalid-manifest',
+    severity: 'error',
+    message,
+    path: '/home/test/.codex/plugins/cache/demo/managed-skill/SKILL.md',
+    skillName: 'managed-skill',
+  };
+  const managedInstallation = data.inventory.installations[0]!;
+  managedInstallation.diagnostics = [upstream];
+  data.inventory.diagnostics = [local, upstream];
+  data.inventory.stats.errorCount = 2;
+  data.inventory.stats.warningCount = 0;
+  data.fixableDiagnosticIds = new Set();
+  return data;
+}
+
 function assertBoundedFrame(frame: string) {
   const lines = frame.split('\n');
   expect(lines.length).toBeLessThanOrEqual(24);
@@ -252,6 +280,25 @@ async function waitForFrame(
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
   throw new Error(`Timed out waiting for frame. Last frame:\n${output.frames.at(-1) ?? '<none>'}`);
+}
+
+async function initialPageFrame(
+  page: PageId,
+  data: AppInitialData,
+  marker: string,
+): Promise<string> {
+  const stdout = new TestOutput();
+  const instance = render(<App initialData={data} initialPage={page} />, {
+    stdout: stdout as unknown as NodeJS.WriteStream,
+    stdin: new TestInput() as unknown as NodeJS.ReadStream,
+    stderr: new TestOutput() as unknown as NodeJS.WriteStream,
+    debug: true,
+    interactive: true,
+    patchConsole: false,
+  });
+  mounted.push(instance);
+  await instance.waitUntilRenderFlush();
+  return waitForFrame(stdout, 0, (frame) => frame.includes(marker));
 }
 
 async function exercisePage(input: {
@@ -319,6 +366,35 @@ async function exercisePage(input: {
 }
 
 describe('80x24 narrow master/detail Ink flow', () => {
+  it('distinguishes identical local and upstream diagnostics without overflowing', async () => {
+    const data = duplicateDiagnosticData();
+    const dashboard = await initialPageFrame('dashboard', data, '[upstream]');
+    expect(dashboard).toContain('[local] Skill local-skill');
+    expect(dashboard).toContain('[upstream] Skill managed-skill');
+    expect(dashboard.match(/Description is 1280 characters; maximum is 1024\./g)).toHaveLength(2);
+    assertBoundedFrame(dashboard);
+
+    const doctor = await initialPageFrame('doctor', data, '[upstream] [managed]');
+    expect(doctor).toContain('[local] [manual] Skill local-skill');
+    expect(doctor).toContain('[upstream] [managed] Skill managed-skill');
+    expect(doctor.match(/Description is 1280 characters; maximum is 1024\./g)).toHaveLength(2);
+    assertBoundedFrame(doctor);
+  });
+
+  it('warns against editing plugin-cache files and keeps the finding an error', async () => {
+    const data = duplicateDiagnosticData();
+    data.inventory.diagnostics = [data.inventory.diagnostics[1]!];
+    data.inventory.stats.errorCount = 1;
+    await exercisePage({
+      page: 'doctor',
+      listMarker: '[upstream] [managed]',
+      detailMarker: 'ERROR · invalid-manifest',
+      detailReason: 'do not edit cached files',
+      hiddenFooterMarker: 'f fix',
+      data,
+    });
+  });
+
   it('opens managed Skill source and ownership details with Tab, then returns', async () => {
     await exercisePage({
       page: 'skills',
