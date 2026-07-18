@@ -62,6 +62,8 @@ export interface SkillManifest {
 export interface SkillInstallation {
   id: string;
   skillName: string;
+  /** Inventory identity; plugin-cache Skills are qualified as plugin-name:skill-name. */
+  inventoryName?: string;
   directoryName: string;
   description: string;
   manifestPath: string;

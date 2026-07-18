@@ -82,15 +82,17 @@ Skills Console reports detection status for all 12 supported Agents and scans Sk
 Requires **Node.js 22 or later** and **npm 10 or later**.
 
 ```bash
-# Run without installing
-npx skills-console
-
-# Or install globally
+# Install once for regular use (recommended)
 npm install --global skills-console
 skills-console
+
+# Or run once; the first run still downloads the runtime package
+npx --yes --prefer-offline skills-console@latest
 ```
 
 Use `←` / `→` or `h` / `l` to switch pages, `/` to search, and `q` to exit. Every workflow that changes installed Skill state stops at a review step before execution.
+
+The v0.5.1 package shrinkwrap contains production dependencies only, substantially reducing a cold `npx` install. Existing v0.5.0 npx caches are not removed automatically; inspect them with `npm cache npx ls` and remove an identified stale key with `npm cache npx rm <key>`.
 
 <details>
 <summary><strong>Keyboard reference</strong></summary>
@@ -192,7 +194,7 @@ Skill install, update, and removal follow this guarded evidence pipeline. Profil
 5. Rescan the filesystem, fingerprint the post-state, and write redacted History.
 6. Mark eligible Snapshot v2 records as restore candidates; when restore is requested, commit it only after authoritative path, backup, post-state, and control-state checks pass.
 
-Runtime dependencies are exact versions and the published package includes `npm-shrinkwrap.json`. Official releases are built, smoke-tested, and published through GitHub Actions OIDC with npm provenance; no long-lived npm publish token is stored in the repository.
+Runtime dependencies are exact versions. The source tree uses a complete `package-lock.json` for development, while `npm pack` deterministically creates a production-only `npm-shrinkwrap.json` for consumers and cleans the temporary file afterward. Official releases are built, dependency-checked, smoke-tested from the exact tarball, and published through GitHub Actions OIDC with npm provenance; no long-lived npm publish token is stored in the repository.
 
 > [!IMPORTANT]
 > For install, `verified` proves target, topology, and normalized-source consistency. Remove and Doctor use operation-specific state proofs. No status proves a remote commit, signature, or content hash, and a successful update remains `indeterminate` until content-level evidence exists.

@@ -82,15 +82,17 @@ Skills Console 会报告全部 12 类受支持 Agent 的检测状态，并扫描
 需要 **Node.js 22 或更高版本**以及 **npm 10 或更高版本**。
 
 ```bash
-# 无需安装，直接运行
-npx skills-console
-
-# 或全局安装
+# 日常使用建议一次性全局安装
 npm install --global skills-console
 skills-console
+
+# 或临时运行一次；首次运行仍需下载运行依赖
+npx --yes --prefer-offline skills-console@latest
 ```
 
 使用 `←` / `→` 或 `h` / `l` 切换页面，使用 `/` 搜索，使用 `q` 退出。每个会改变已安装 Skill 状态的工作流都会在真正执行前停留在 Review 步骤。
+
+v0.5.1 的发布 shrinkwrap 只包含生产依赖，可显著缩短首次 `npx` 安装。已有的 v0.5.0 npx 缓存不会自动删除；可先用 `npm cache npx ls` 查看，再用 `npm cache npx rm <key>` 删除确认过的旧缓存。
 
 <details>
 <summary><strong>键盘操作参考</strong></summary>
@@ -192,7 +194,7 @@ Skill 安装、更新和移除遵循下面的受保护证据链。Profile apply 
 5. 重新扫描文件系统，记录 post-state 指纹和脱敏 History。
 6. 将符合条件的 Snapshot v2 标记为恢复候选；用户请求恢复后，只有权威路径、backup、post-state 和 control-state 检查全部通过才提交变更。
 
-所有直接运行依赖均使用精确版本，发布包携带 `npm-shrinkwrap.json`。正式版本通过 GitHub Actions OIDC 构建、冒烟测试并生成 npm provenance；仓库不保存长期 npm 发布 token。
+所有直接运行依赖均使用精确版本。源码使用完整 `package-lock.json` 进行开发安装，`npm pack` 则确定性生成只含生产依赖的 `npm-shrinkwrap.json`，打包后自动清理临时文件。正式版本会对同一 tarball 完成构建、依赖检查和隔离冒烟测试，再通过 GitHub Actions OIDC 发布并生成 npm provenance；仓库不保存长期 npm 发布 token。
 
 > [!IMPORTANT]
 > 对 Install 而言，`verified` 证明目标、拓扑和归一化来源一致；Remove 和 Doctor 使用各自的状态证明。任何状态都**不证明**远端 commit、签名或内容 hash；在内容级证据可用前，成功 Update 的结果仍为 `indeterminate`。

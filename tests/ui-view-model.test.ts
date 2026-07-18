@@ -4,6 +4,8 @@ import type {Inventory, Diagnostic, SkillInstallation} from '../src/domain/types
 import {
   contextFooterActions,
   diagnosticAction,
+  diagnosticContextLabel,
+  diagnosticManagedKind,
   diagnosticOwnership,
   formatFooterActions,
   historyRestoreAvailability,
@@ -161,6 +163,36 @@ describe('TUI view model', () => {
       localWarningCount: 1,
       upstreamIssueCount: 1,
     });
+  });
+
+  it('keeps same-message diagnostics distinguishable by Skill and path', () => {
+    const first = diagnostic('first');
+    const second = {
+      ...diagnostic('second'),
+      path: '/other/skills/wrong/SKILL.md',
+    };
+
+    expect(diagnosticContextLabel(first)).toBe(
+      'Skill right · /skills/wrong/SKILL.md',
+    );
+    expect(diagnosticContextLabel(second)).toBe(
+      'Skill right · /other/skills/wrong/SKILL.md',
+    );
+  });
+
+  it('identifies plugin-cache diagnostics for actionable upstream guidance', () => {
+    const managed = diagnostic('managed-cache');
+    const local = diagnostic('local-cache');
+
+    expect(
+      diagnosticManagedKind(
+        managed,
+        inventoryWith(managed, 'plugin-cache'),
+      ),
+    ).toBe('plugin-cache');
+    expect(
+      diagnosticManagedKind(local, inventoryWith(local, 'agent')),
+    ).toBeUndefined();
   });
 
   it('reports source ownership independently from source identity', () => {

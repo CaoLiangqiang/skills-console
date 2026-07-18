@@ -26,6 +26,9 @@ import {buildDoctorFixPlan} from '../application/doctor-fixes.js';
 import {
   contextFooterActions,
   diagnosticAction,
+  diagnosticContextLabel,
+  diagnosticManagedKind,
+  diagnosticOwnership,
   formatFooterActions,
   historyRestoreAvailability,
   installationOwnership,
@@ -82,6 +85,34 @@ function truncate(value: string, maxLength: number): string {
     return value.slice(0, maxLength);
   }
   return value.length > maxLength ? `${value.slice(0, maxLength - 1)}…` : value;
+}
+
+function truncateMiddle(value: string, maxLength: number): string {
+  if (value.length <= maxLength) {
+    return value;
+  }
+  if (maxLength <= 1) {
+    return value.slice(0, maxLength);
+  }
+  const available = maxLength - 1;
+  const start = Math.ceil(available / 2);
+  const end = Math.floor(available / 2);
+  return `${value.slice(0, start)}…${value.slice(value.length - end)}`;
+}
+
+function boundedDiagnosticContext(
+  diagnostic: Diagnostic,
+  maxLength: number,
+): string {
+  const full = diagnosticContextLabel(diagnostic);
+  if (full.length <= maxLength || !diagnostic.path) {
+    return truncate(full, maxLength);
+  }
+  const subject = diagnostic.skillName
+    ? `Skill ${diagnostic.skillName}`
+    : diagnostic.code;
+  const pathLength = Math.max(5, maxLength - subject.length - 3);
+  return `${subject} · ${truncateMiddle(diagnostic.path, pathLength)}`;
 }
 
 function statusSymbol(group: SkillGroup): {symbol: string; color: 'red' | 'yellow' | 'green'} {
@@ -198,6 +229,7 @@ function DashboardPage({
   const {stats, environment} = inventory;
   const health = inventoryHealthSummary(inventory);
   const localIssueCount = health.localErrorCount + health.localWarningCount;
+  const visibleDiagnosticCount = Math.max(1, Math.floor(diagnosticRows / 2));
 
   return (
     <Box flexDirection="column" paddingX={1}>
@@ -247,12 +279,27 @@ function DashboardPage({
         {inventory.diagnostics.length === 0 ? (
           <Text color="green">✓ No inventory problems detected.</Text>
         ) : (
-          inventory.diagnostics.slice(0, diagnosticRows).map((item) => (
-            <Text key={item.id} color={severityColor(item.severity)}>
-              {item.severity === 'error' ? '×' : item.severity === 'warning' ? '!' : 'i'}{' '}
-              {truncate(item.message, Math.max(30, width - 7))}
-            </Text>
-          ))
+          inventory.diagnostics.slice(0, visibleDiagnosticCount).map((item) => {
+            const ownership =
+              diagnosticOwnership(item, inventory) === 'managed-upstream'
+                ? 'upstream'
+                : 'local';
+            return (
+              <Box key={item.id} flexDirection="column">
+                <Text color={severityColor(item.severity)} wrap="truncate-end">
+                  {item.severity === 'error' ? '×' : item.severity === 'warning' ? '!' : 'i'}{' '}
+                  {item.message}
+                </Text>
+                <Text dimColor wrap="truncate-middle">
+                  {'  '}[{ownership}]{' '}
+                  {boundedDiagnosticContext(
+                    item,
+                    Math.max(12, width - ownership.length - 7),
+                  )}
+                </Text>
+              </Box>
+            );
+          })
         )}
       </Box>
     </Box>
@@ -469,17 +516,22 @@ function DoctorPage({
   fixableDiagnosticIds: ReadonlySet<string>;
   detailOpen: boolean;
 }) {
-  const window = visibleWindow(diagnostics, cursor, listRows);
+  const visibleItemCount = Math.max(1, Math.floor(listRows / 2));
+  const window = visibleWindow(diagnostics, cursor, visibleItemCount);
   const selected = diagnostics[cursor];
   const disposition = selected
     ? diagnosticAction(selected, inventory, fixableDiagnosticIds)
     : undefined;
+  const managedKind = selected
+    ? diagnosticManagedKind(selected, inventory)
+    : undefined;
+  const listWidth = split ? Math.floor(width * 0.54) : width - 4;
   const dispositionLabel = (value: DiagnosticAction) =>
-    value === 'auto-fix' ? 'auto-fix' : value === 'managed-upstream' ? 'upstream' : 'manual';
+    value === 'auto-fix' ? 'auto-fix' : value === 'managed-upstream' ? 'managed' : 'manual';
 
   return (
     <Box flexDirection={split ? 'row' : 'column'} paddingX={1} gap={1}>
-      {(split || !detailOpen) && <Box flexDirection="column" width={split ? Math.floor(width * 0.54) : width - 4}>
+      {(split || !detailOpen) && <Box flexDirection="column" width={listWidth}>
         <Text bold>
           Diagnostics <Text dimColor>({diagnostics.length})</Text>
         </Text>
@@ -489,23 +541,44 @@ function DoctorPage({
           window.items.map((item, localIndex) => {
             const absoluteIndex = window.offset + localIndex;
             const itemDisposition = diagnosticAction(item, inventory, fixableDiagnosticIds);
-            const badge = `[${dispositionLabel(itemDisposition)}]`;
+            const ownership =
+              diagnosticOwnership(item, inventory) === 'managed-upstream'
+                ? 'upstream'
+                : 'local';
             return (
-              <Text key={item.id} {...(absoluteIndex === cursor ? {color: 'cyan' as const} : {})}>
-                {absoluteIndex === cursor ? '›' : ' '}{' '}
-                <Text color={severityColor(item.severity)}>
-                  {item.severity === 'error' ? '×' : item.severity === 'warning' ? '!' : 'i'}{' '}
+              <Box key={item.id} flexDirection="column">
+                <Text
+                  wrap="truncate-end"
+                  {...(absoluteIndex === cursor ? {color: 'cyan' as const} : {})}
+                >
+                  {absoluteIndex === cursor ? '›' : ' '}{' '}
+                  <Text color={severityColor(item.severity)}>
+                    {item.severity === 'error' ? '×' : item.severity === 'warning' ? '!' : 'i'}{' '}
+                  </Text>
+                  {item.message}
                 </Text>
-                {truncate(
-                  item.message,
-                  Math.max(18, (split ? Math.floor(width * 0.54) : width) - badge.length - 10),
-                )}{' '}
-                <Text dimColor>{badge}</Text>
-              </Text>
+                <Text
+                  dimColor
+                  wrap="truncate-middle"
+                  {...(absoluteIndex === cursor ? {color: 'cyan' as const} : {})}
+                >
+                  {'  '}[{ownership}] [{dispositionLabel(itemDisposition)}]{' '}
+                  {boundedDiagnosticContext(
+                    item,
+                    Math.max(
+                      12,
+                      listWidth -
+                        ownership.length -
+                        dispositionLabel(itemDisposition).length -
+                        10,
+                    ),
+                  )}
+                </Text>
+              </Box>
             );
           })
         )}
-        {diagnostics.length > listRows ? (
+        {diagnostics.length > visibleItemCount ? (
           <Text dimColor>{cursor + 1}/{diagnostics.length} · use ↑↓ to scroll</Text>
         ) : null}
       </Box>}
@@ -530,6 +603,11 @@ function DoctorPage({
           <Box marginTop={1}>
             {disposition === 'auto-fix' ? (
               <Text color="green">Auto-fix available · press f for a reversible repair.</Text>
+            ) : disposition === 'managed-upstream' && managedKind === 'plugin-cache' ? (
+              <Text color="yellow">
+                Plugin cache · do not edit cached files. Update or reinstall the plugin; report
+                the issue upstream if it remains.
+              </Text>
             ) : disposition === 'managed-upstream' ? (
               <Text color="yellow">Managed upstream · change the source package and rescan.</Text>
             ) : (

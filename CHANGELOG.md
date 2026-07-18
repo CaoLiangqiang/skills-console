@@ -2,6 +2,35 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 的结构。正式发布版本采用语义化版本号。
 
+## [0.5.1] - 2026-07-18
+
+本补丁版本修复首次 `npx` 安装体积过大、插件同名 Skill 误报冲突，以及上游 manifest
+诊断难以定位的问题。
+
+### Changed
+
+- 源码改为提交完整 `package-lock.json`；打包时确定性生成只含生产依赖的
+  `npm-shrinkwrap.json`，打包后通过所有权与 hash 校验自动清理临时文件。
+- Dashboard 和 Doctor 的诊断改为双行上下文，显示 local/upstream 归属、Skill 与路径；
+  description 超限同时显示实际字符数和最大值。
+- 插件缓存问题提供更新、重装和报告上游的处理建议，不再暗示直接编辑缓存。
+
+### Fixed
+
+- 移除发布 shrinkwrap 中 126 个开发依赖条目，避免 npx 安装 TypeScript、Vitest、Vite、
+  Rolldown 及多平台开发二进制包。
+- 插件缓存 Skill 使用 `插件名:Skill 名` 作为 Inventory 身份，修复
+  `data-analytics:index` 与 `product-design:index` 被合并为 `codex:index` 并误报两个
+  物理副本的问题。
+- 保留原始 manifest `skillName` 用于 Profile、lock 和底层操作，避免展示命名空间进入
+  上游 CLI 参数。
+
+### Release safeguards
+
+- CI 和 npm 发布工作流校验 tarball shrinkwrap 不含开发依赖、直接运行依赖完整，并以
+  普通项目依赖形态安装同一制品完成 CLI、Inventory 和 Profile 冒烟测试。
+- 安装树必须小于 100 MiB，且不得出现 `typescript`、`vitest` 或 `tsx`。
+
 ## [0.5.0] - 2026-07-18
 
 本版本将 Skills Console 从可视化 Skill 清单升级为带明确写入边界、结果证据和冲突安全

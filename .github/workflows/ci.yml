@@ -50,15 +50,52 @@ jobs:
           package_version=$(node -p "require('./package.json').version")
           package_file="$RUNNER_TEMP/${package_name}-${package_version}.tgz"
           install_prefix="$RUNNER_TEMP/skills-console-install"
+          package_root="$install_prefix/node_modules/$package_name"
           smoke_root="$RUNNER_TEMP/skills-console-smoke"
+          artifact_root="$RUNNER_TEMP/skills-console-artifact"
 
           npm pack --pack-destination "$RUNNER_TEMP"
           test -f "$package_file"
-          npm install --global --prefix "$install_prefix" "$package_file"
+          test ! -e npm-shrinkwrap.json
+          test ! -e .publish-shrinkwrap-state.json
 
-          binary="$install_prefix/bin/skills-console"
+          mkdir -p "$artifact_root"
+          tar -xzf "$package_file" -C "$artifact_root" \
+            package/package.json \
+            package/npm-shrinkwrap.json
+          node - "$artifact_root/package/package.json" \
+            "$artifact_root/package/npm-shrinkwrap.json" <<'NODE'
+          const fs = require('node:fs');
+          const manifest = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+          const lock = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+          if (lock.name !== manifest.name || lock.version !== manifest.version) {
+            throw new Error('Packaged manifest and shrinkwrap identities differ.');
+          }
+          if (lock.packages?.['']?.devDependencies) {
+            throw new Error('Packaged shrinkwrap contains root devDependencies.');
+          }
+          if (Object.values(lock.packages ?? {}).some((entry) => entry.dev === true)) {
+            throw new Error('Packaged shrinkwrap contains development-only entries.');
+          }
+          for (const name of Object.keys({
+            ...(manifest.dependencies ?? {}),
+            ...(manifest.optionalDependencies ?? {}),
+          })) {
+            if (!lock.packages[`node_modules/${name}`]) {
+              throw new Error(`Packaged shrinkwrap is missing ${name}.`);
+            }
+          }
+          NODE
+
+          npm install --prefix "$install_prefix" "$package_file"
+
+          binary="$install_prefix/node_modules/.bin/skills-console"
           test -x "$binary"
           test "$("$binary" --version)" = "$package_version"
+          test ! -d "$install_prefix/node_modules/typescript"
+          test ! -d "$install_prefix/node_modules/vitest"
+          test ! -d "$install_prefix/node_modules/tsx"
+          test "$(du -sk "$install_prefix" | cut -f1)" -lt 102400
 
           mkdir -p \
             "$smoke_root/home" \
@@ -81,7 +118,7 @@ jobs:
               XDG_CONFIG_HOME="$smoke_root/config" \
               XDG_STATE_HOME="$smoke_root/state" \
               "$binary" profile validate \
-              "$install_prefix/lib/node_modules/$package_name/examples/skills-profile.json"
+              "$package_root/examples/skills-profile.json"
           )
           node -e \
             "JSON.parse(require('node:fs').readFileSync(process.argv[1], 'utf8'))" \

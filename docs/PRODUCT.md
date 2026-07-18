@@ -1,6 +1,6 @@
-# Skills Console 0.5.0 产品交付说明
+# Skills Console 0.5.1 产品交付说明
 
-本文是 `0.5.0` 的产品能力合同：说明正式交付什么、如何运行、结果能证明到什么程度，以及
+本文是 `0.5.1` 的产品能力合同：说明正式交付什么、如何运行、结果能证明到什么程度，以及
 哪些能力不属于本版本。安装入口见 [README](../README.md)，技术实现见
 [ARCHITECTURE](ARCHITECTURE.md)，Profile 协议见 [PROFILES](PROFILES.md)，生产运维和
 发布见 [OPERATIONS](OPERATIONS.md)。
@@ -45,6 +45,8 @@ Agents、Doctor、Profiles 和 History 在窄于 100 列时使用列表/详情�
   Cline、Windsurf、Roo Code、Kiro CLI、Continue 和 Goose。
 - 区分项目、用户、共享、系统和插件缓存根目录。
 - 展示目录、symlink、realpath、来源、Agent consumers、诊断和 mutable/read-only 状态。
+- 插件缓存中的 Skill 使用 `插件名:Skill 名` 作为 Inventory 身份，同时保留 manifest
+  原始名称供 Profile 和底层操作使用；不同插件的同名 `index` 不再被误判为两个物理副本。
 - 单个无权限、损坏 manifest、断链或无效 Skill 只产生诊断，不中断其他根扫描。
 - 扫描根与安装目标是不同契约；额外发现的 legacy 路径不会被当作安装成功证据。
 
@@ -96,6 +98,9 @@ Agents、Doctor、Profiles 和 History 在窄于 100 列时使用列表/详情�
 ### Doctor
 
 - 诊断来源、frontmatter、目录名、断链、权限、覆盖和受管上游问题。
+- description 超限会显示实际字符数与 `1024` 上限；Dashboard 和 Doctor 同时显示
+  local/upstream 归属、Skill 身份与路径，避免相同文案无法定位。
+- 插件缓存诊断明确提示不要直接修改缓存，应更新或重装插件，仍存在时报告上游。
 - 只有路径明确、可逆且仍与当前诊断一致的目录名修复可以自动执行。
 - manual 和 managed-upstream 问题只提供原因与处理方向，不伪装成本地 auto-fix。
 
@@ -119,6 +124,7 @@ Agents、Doctor、Profiles 和 History 在窄于 100 列时使用列表/详情�
 | Agent 与根目录合同 | `src/adapters/filesystem/agent-registry.ts` |
 | 固定上游目标与 MutationFootprint | `src/adapters/skills-cli/target-resolver.ts` |
 | Inventory 和来源读取 | `src/application/build-inventory.ts`、filesystem adapters |
+| 插件 Inventory 身份 | `src/adapters/filesystem/skill-scanner.ts`、`build-inventory.ts` |
 | 写操作与验证 | `src/application/skill-operations.ts` |
 | 受控 Update 证据重建 | `src/application/update-planning.ts` |
 | Snapshot/restore | `src/application/backup-manager.ts`、`restore-operation.ts` |
@@ -127,6 +133,7 @@ Agents、Doctor、Profiles 和 History 在窄于 100 列时使用列表/详情�
 | Profile diff/apply | `src/application/profile-diff.ts`、`profile-apply.ts` |
 | TUI 与窄终端视图 | `src/ui/App.tsx`、`src/ui/view-model.ts` |
 | 非交互 CLI | `src/cli-commands.ts` |
+| 生产 shrinkwrap 生成 | `scripts/publish-shrinkwrap.mjs` |
 
 Domain/application 层不依赖 Ink；外部 CLI、文件系统和进程行为集中在 adapter/platform
 边界，可在临时 HOME/XDG 中测试。
@@ -148,9 +155,10 @@ fail-closed，不会仅凭 PID 猜测并回收仍可能有效的锁。
 
 - 支持 Node.js 22、24，npm 10 及以上。
 - 发布支持 Linux、macOS 和 WSL；Windows 原生尚未验收。
-- 所有直接运行依赖使用精确版本，`npm-shrinkwrap.json` 固定发布时的传递依赖。
+- 所有直接运行依赖使用精确版本；源码提交完整 `package-lock.json`，打包生命周期临时生成
+  只含生产依赖的 `npm-shrinkwrap.json`，并在打包后校验所有权后清理。
 - npm 包不携带本地 History、backup、测试、日志、凭据或开发缓存。
-- `0.4.x → 0.5.0` 不需要数据迁移；旧 History 保持可读，新操作自动写 Snapshot v2。
+- `0.5.0 → 0.5.1` 不需要数据迁移；History、Snapshot 和 Profile schema 均未改变。
 - Profile schema 仍为 v1；未知 schema 会被拒绝，不做隐式升级。
 
 ## 7. 非目标与已知限制

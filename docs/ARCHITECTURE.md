@@ -62,6 +62,12 @@ Domain 不依赖 Ink 或具体外部 CLI。UI 只编排 use case；文件系统�
 
 根目录分为 `agent`、`shared`、`system` 和 `plugin-cache`。可变性来自 registry 声明与实际写权限的共同约束；`system` 和 `plugin-cache` 始终只读。
 
+Inventory 将“底层操作名称”和“展示/分组身份”分开：普通 Skill 的两者相同；插件缓存
+Skill 的 `skillName` 保留 manifest 原值，`inventoryName` 则根据缓存布局限定为
+`<plugin>:<skill>`。有效副本计算、分组、搜索和重复诊断使用限定身份，Profile、lock
+匹配及实际写操作继续使用原始名称。这样既不会把不同插件的 `index` 合并，也不会把带
+命名空间的展示值错误传给固定上游 CLI。
+
 扫描根与写入目标是两个不同契约。Agent registry 为每个受支持 Agent 显式声明
 `installTargets.project`、`installTargets.user` 和 pinned upstream `skillsDirKey`；
 TargetResolver 即使在 Agent 未被检测到时也能解析 `skills@1.5.17` 的写入路径。
@@ -195,4 +201,4 @@ drift 编译为安装、移除或跳过计划并顺序执行：
 
 ## 10. 质量门禁
 
-核心扫描、frontmatter、lock、命令构建/执行、操作验证、备份/恢复、Doctor、Profile 和 CLI 均由 Vitest 覆盖。自动化测试使用临时 HOME/XDG 与 fake process，不接触真实用户 Skill 目录。每次交付至少执行类型检查、测试、构建、tarball 清单检查和隔离安装冒烟测试。
+核心扫描、frontmatter、lock、命令构建/执行、操作验证、备份/恢复、Doctor、Profile 和 CLI 均由 Vitest 覆盖。自动化测试使用临时 HOME/XDG 与 fake process，不接触真实用户 Skill 目录。每次交付至少执行类型检查、测试、构建、tarball 清单检查和隔离安装冒烟测试。发布制品还必须证明 shrinkwrap 不含 `dev: true` 或根 `devDependencies`，直接运行依赖全部保留，普通项目依赖形态安装后不存在 TypeScript、Vitest 或 tsx。
