@@ -33,7 +33,7 @@ Usage:
 Exit codes:
   0  Success / desired state satisfied
   1  Invalid command or runtime error
-  2  Profile diff found actionable drift
+  2  Profile diff found actionable or blocked drift
 `;
 
 function positional(args: string[]): string[] {
@@ -113,13 +113,13 @@ export async function runCliCommand(
           writeOut(`${JSON.stringify({path, ...diff}, null, 2)}\n`);
         } else {
           writeOut(
-            `${profile.name}: satisfied ${diff.summary.satisfied}, missing ${diff.summary.missing}, source mismatch ${diff.summary.sourceMismatch}, source unknown ${diff.summary.sourceUnknown}, extra ${diff.summary.extra}\n`,
+            `${profile.name}: satisfied ${diff.summary.satisfied}, missing ${diff.summary.missing}, mode mismatch ${diff.summary.modeMismatch}, mode unknown ${diff.summary.modeUnknown}, source mismatch ${diff.summary.sourceMismatch}, source unknown ${diff.summary.sourceUnknown}, extra ${diff.summary.extra}; actionable ${diff.hasActionableChanges ? 'yes' : 'no'}, blocked ${diff.hasBlockedChanges ? 'yes' : 'no'}\n`,
           );
           for (const entry of diff.entries.filter((item) => item.status !== 'satisfied')) {
             writeOut(`${entry.status.padEnd(16)} ${entry.scope.padEnd(7)} ${entry.skillName}: ${entry.message}\n`);
           }
         }
-        return diff.hasChanges ? 2 : 0;
+        return diff.hasDrift ? 2 : 0;
       }
     }
     writeError(`Unknown command.\n\n${help}`);

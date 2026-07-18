@@ -19,6 +19,7 @@ import {
   previewSkillSource,
   type OperationResult,
 } from '../application/skill-operations.js';
+import {resolveUpdateConfiguration} from '../application/update-planning.js';
 import type {Inventory, Scope, SkillGroup} from '../domain/types.js';
 import {redactSensitiveText} from '../platform/redaction.js';
 
@@ -112,10 +113,25 @@ export function OperationWizard({
     request.kind === 'install'
       ? ['project', 'user']
       : [...new Set(mutableInstallations.map((item) => item.scope))];
+  const initialScope = availableScopes[0] ?? 'project';
+  let updateConfigurationError: string | undefined;
+  if (request.kind === 'update' && mutableInstallations.length > 0) {
+    try {
+      resolveUpdateConfiguration(
+        request.skill.name,
+        initialScope,
+        mutableInstallations,
+        inventory.environment,
+      );
+    } catch (caught) {
+      updateConfigurationError =
+        caught instanceof Error ? caught.message : 'Unable to build a controlled update.';
+    }
+  }
   const initialError =
     request.kind !== 'install' && mutableInstallations.length === 0
       ? 'This Skill is managed by Codex system/plugin storage and is read-only in Skills Console.'
-      : undefined;
+      : updateConfigurationError;
   const [step, setStep] = useState<Step>(
     initialError ? 'error' : request.kind === 'install' ? 'source' : 'scope',
   );
@@ -123,7 +139,7 @@ export function OperationWizard({
   const [sourceSkills, setSourceSkills] = useState<SourceSkill[]>([]);
   const [selectedSkills, setSelectedSkills] = useState(new Set<string>());
   const [selectedAgents, setSelectedAgents] = useState(new Set<string>());
-  const [scope, setScope] = useState<Scope>(availableScopes[0] ?? 'project');
+  const [scope, setScope] = useState<Scope>(initialScope);
   const [mode, setMode] = useState<'symlink' | 'copy'>('symlink');
   const [cursor, setCursor] = useState(0);
   const [logs, setLogs] = useState<string[]>([]);
@@ -180,9 +196,18 @@ export function OperationWizard({
         });
       }
       if (request.kind === 'update') {
-        return buildUpdatePlan({
-          skillNames: [request.skill.name],
+        const configuration = resolveUpdateConfiguration(
+          request.skill.name,
           scope,
+          mutableInstallations,
+          inventory.environment,
+        );
+        return buildUpdatePlan({
+          source: configuration.source,
+          skillNames: [request.skill.name],
+          agentIds: configuration.agentIds,
+          scope,
+          mode: configuration.mode,
           cwd: inventory.environment.projectRoot,
         });
       }
@@ -197,7 +222,9 @@ export function OperationWizard({
     }
   }, [
     inventory.environment.projectRoot,
+    inventory.environment,
     mode,
+    mutableInstallations,
     request,
     scope,
     selectedAgents,
@@ -356,7 +383,22 @@ export function OperationWizard({
           setSelectedAgents(new Set());
           setStep('agents');
         } else {
-          setStep('confirm');
+          try {
+            resolveUpdateConfiguration(
+              request.skill.name,
+              item.id as Scope,
+              mutableInstallations,
+              inventory.environment,
+            );
+            setStep('confirm');
+          } catch (caught) {
+            setError(
+              caught instanceof Error
+                ? caught.message
+                : 'Unable to build a controlled update.',
+            );
+            setStep('error');
+          }
         }
       }
       return;

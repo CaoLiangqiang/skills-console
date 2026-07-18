@@ -75,6 +75,63 @@ describe('non-interactive CLI', () => {
     expect(JSON.parse(output).summary.missing).toBe(1);
   });
 
+  it('reports blocked mode and unknown-source states in text and JSON profile summaries', async () => {
+    const {homeDir, cwd} = await fixture();
+    const profilePath = join(cwd, 'drift-profile.json');
+    const profile = {
+      schemaVersion: 1,
+      name: 'cli-drift',
+      policy: {removeExtras: false, manageUserScope: false},
+      skills: [
+        {
+          name: 'cli-skill',
+          source: 'owner/repo',
+          agentIds: ['codex'],
+          scope: 'project',
+          mode: 'symlink',
+        },
+      ],
+    };
+    await writeFile(profilePath, `${JSON.stringify(profile, null, 2)}\n`);
+    let output = '';
+
+    expect(
+      await runCliCommand(['profile', 'diff', profilePath], {
+        homeDir,
+        cwd,
+        writeOut: (value) => (output += value),
+      }),
+    ).toBe(2);
+    expect(output).toContain('mode unknown 1');
+    expect(output).toContain('source-unknown');
+    expect(output).toContain('Cannot prove symlink mode');
+    expect(output).toContain('blocked yes');
+
+    output = '';
+    expect(
+      await runCliCommand(['profile', 'diff', profilePath, '--json'], {
+        homeDir,
+        cwd,
+        writeOut: (value) => (output += value),
+      }),
+    ).toBe(2);
+    expect(JSON.parse(output).summary.modeUnknown).toBe(1);
+    expect(JSON.parse(output).hasBlockedChanges).toBe(true);
+
+    profile.skills[0]!.mode = 'copy';
+    await writeFile(profilePath, `${JSON.stringify(profile, null, 2)}\n`);
+    output = '';
+    expect(
+      await runCliCommand(['profile', 'diff', profilePath], {
+        homeDir,
+        cwd,
+        writeOut: (value) => (output += value),
+      }),
+    ).toBe(2);
+    expect(output).toContain('source unknown 1');
+    expect(output).toContain('source-unknown');
+  });
+
   it('prints version without scanning', async () => {
     let output = '';
     expect(

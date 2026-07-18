@@ -83,6 +83,5 @@ export async function detectEnvironment(options: {
     release: release(),
     isWsl: await detectWsl(currentPlatform),
     nodeVersion: process.version,
-    npxAvailable: await executableExists('npx'),
   };
 }

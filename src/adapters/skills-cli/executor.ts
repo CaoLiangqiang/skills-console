@@ -8,6 +8,7 @@ import type {
 } from './types.js';
 
 export interface SpawnedProcess {
+  pid?: number;
   stdout: Readable;
   stderr: Readable;
   kill(signal?: NodeJS.Signals): boolean;
@@ -32,25 +33,69 @@ export type SpawnProcess = (
 const defaultSpawn: SpawnProcess = (executable, args, options) =>
   spawn(executable, args, options) as SpawnedProcess;
 
-export function executeSkillsCommand(
+export async function executeSkillsCommand(
   plan: SkillsCommandPlan,
   options: {
     signal?: AbortSignal;
     onOutput?: (output: CommandOutput) => void;
     spawnProcess?: SpawnProcess;
+    onProcessStartPending?: () => void | Promise<void>;
+    onProcessStart?: (pid: number) => void | Promise<void>;
+    onProcessStartAbort?: () => void | Promise<void>;
+    onProcessClose?: (pid: number) => void | Promise<void>;
   } = {},
 ): Promise<CommandExecution> {
-  return new Promise((resolve, reject) => {
-    const startedAt = Date.now();
-    const child = (options.spawnProcess ?? defaultSpawn)(plan.executable, plan.args, {
+  const startedAt = Date.now();
+  if (
+    options.onProcessStartPending &&
+    (!options.onProcessStart || !options.onProcessStartAbort || !options.onProcessClose)
+  ) {
+    throw new Error(
+      'Pending child registration requires start, abort, and close lifecycle callbacks.',
+    );
+  }
+  if (options.signal?.aborted) {
+    throw options.signal.reason ?? new Error('Skills command execution was aborted.');
+  }
+
+  let registrationPending = false;
+  if (options.onProcessStartPending) {
+    await options.onProcessStartPending();
+    registrationPending = true;
+  }
+
+  if (options.signal?.aborted) {
+    if (registrationPending && options.onProcessStartAbort) {
+      await options.onProcessStartAbort();
+    }
+    throw options.signal.reason ?? new Error('Skills command execution was aborted.');
+  }
+
+  let child: SpawnedProcess;
+  try {
+    child = (options.spawnProcess ?? defaultSpawn)(plan.executable, plan.args, {
       cwd: plan.cwd,
       env: {...process.env, ...plan.environment},
       shell: false,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
-    let stdout = '';
-    let stderr = '';
+  } catch (caught) {
+    if (registrationPending && options.onProcessStartAbort) {
+      await options.onProcessStartAbort();
+    }
+    throw caught;
+  }
+  const pid = child.pid;
+  let registered = false;
+  let stdout = '';
+  let stderr = '';
+  let processError: Error | undefined;
+  let resolveClosed: (() => void) | undefined;
+  const closed = new Promise<void>((resolve) => {
+    resolveClosed = resolve;
+  });
 
+  const completion = new Promise<CommandExecution>((resolve, reject) => {
     child.stdout.setEncoding('utf8');
     child.stderr.setEncoding('utf8');
     child.stdout.on('data', (chunk: string) => {
@@ -75,10 +120,21 @@ export function executeSkillsCommand(
 
     child.once('error', (error) => {
       options.signal?.removeEventListener('abort', abort);
-      reject(error);
+      if (pid) {
+        processError = error;
+        child.kill('SIGINT');
+      } else {
+        resolveClosed?.();
+        reject(error);
+      }
     });
     child.once('close', (exitCode, signal) => {
       options.signal?.removeEventListener('abort', abort);
+      resolveClosed?.();
+      if (processError) {
+        reject(processError);
+        return;
+      }
       resolve({
         exitCode: exitCode ?? 1,
         signal,
@@ -88,4 +144,32 @@ export function executeSkillsCommand(
       });
     });
   });
+
+  try {
+    if (pid && options.onProcessStart) {
+      try {
+        await options.onProcessStart(pid);
+        registered = true;
+        registrationPending = false;
+      } catch (caught) {
+        const settledCompletion = completion.catch(() => undefined);
+        child.kill('SIGINT');
+        await closed;
+        await settledCompletion;
+        if (registrationPending && options.onProcessStartAbort) {
+          await options.onProcessStartAbort();
+          registrationPending = false;
+        }
+        throw caught;
+      }
+    } else if (registrationPending && options.onProcessStartAbort) {
+      await options.onProcessStartAbort();
+      registrationPending = false;
+    }
+    return await completion;
+  } finally {
+    if (pid && registered && options.onProcessClose) {
+      await options.onProcessClose(pid);
+    }
+  }
 }

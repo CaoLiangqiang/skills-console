@@ -68,6 +68,7 @@ function createPlan(
     agentIds?: string[];
     scope?: SkillsCommandPlan['scope'];
     source?: string;
+    requestedMode?: SkillsCommandPlan['requestedMode'];
   },
 ): SkillsCommandPlan {
   return {
@@ -82,6 +83,7 @@ function createPlan(
     agentIds: input.agentIds ?? [],
     scope: input.scope,
     source: input.source,
+    requestedMode: input.requestedMode,
   };
 }
 
@@ -148,6 +150,7 @@ export function buildInstallPlan(
     agentIds: request.agentIds,
     scope: request.scope,
     source: request.source.trim(),
+    requestedMode: request.mode,
   });
 }
 
@@ -155,9 +158,20 @@ export function buildUpdatePlan(
   request: UpdateRequest,
   runtime = bundledSkillsRuntime(),
 ): SkillsCommandPlan {
+  assertSource(request.source);
   assertSkillNames(request.skillNames);
-  const commandArgs = ['update', ...request.skillNames];
-  commandArgs.push(request.scope === 'user' ? '--global' : '--project');
+  assertAgentIds(request.agentIds);
+  const commandArgs = ['add', request.source.trim()];
+  for (const skillName of request.skillNames) {
+    commandArgs.push('--skill', skillName);
+  }
+  commandArgs.push('--agent', ...request.agentIds);
+  if (request.scope === 'user') {
+    commandArgs.push('--global');
+  }
+  if (request.mode === 'copy') {
+    commandArgs.push('--copy');
+  }
   commandArgs.push('--yes');
 
   return createPlan(runtime, {
@@ -166,7 +180,10 @@ export function buildUpdatePlan(
     cwd: request.cwd,
     mutatesFilesystem: true,
     skillNames: request.skillNames,
+    agentIds: request.agentIds,
     scope: request.scope,
+    source: request.source.trim(),
+    requestedMode: request.mode,
   });
 }
 

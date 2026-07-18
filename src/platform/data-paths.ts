@@ -17,3 +17,11 @@ export function historyDirectory(dataRoot: string): string {
 export function backupsDirectory(dataRoot: string): string {
   return join(dataRoot, 'backups');
 }
+
+export function controlStatePath(dataRoot: string): string {
+  return join(dataRoot, 'state.json');
+}
+
+export function writeLockDirectory(dataRoot: string): string {
+  return join(dataRoot, '.write-lock');
+}

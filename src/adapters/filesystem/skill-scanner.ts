@@ -7,6 +7,7 @@ import type {
   SkillInstallation,
   SkillRoot,
 } from '../../domain/types.js';
+import {sanitizeReplayableSource} from '../../platform/redaction.js';
 import {parseSkillManifest} from './frontmatter.js';
 
 const SKIPPED_DIRECTORIES = new Set(['.git', 'node_modules', 'dist', 'vendor']);
@@ -130,8 +131,8 @@ export async function scanSkillRoot(root: SkillRoot): Promise<ScanResult> {
           rootKind: root.kind,
           agentIds: root.agentIds,
           linkKind: directoryStat.isSymbolicLink() ? 'symlink' : 'directory',
-          mutable: root.mutable,
-          source: manifest.source,
+          mutable: root.mutable && root.writable,
+          source: sanitizeReplayableSource(manifest.source),
           modifiedAtMs: manifestStat.mtimeMs,
           isEffective: true,
           diagnostics: itemDiagnostics,

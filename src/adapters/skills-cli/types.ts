@@ -22,6 +22,7 @@ export interface SkillsCommandPlan {
   agentIds: string[];
   scope: Scope | undefined;
   source: string | undefined;
+  requestedMode: 'symlink' | 'copy' | undefined;
 }
 
 export interface InstallRequest {
@@ -34,8 +35,11 @@ export interface InstallRequest {
 }
 
 export interface UpdateRequest {
+  source: string;
   skillNames: string[];
+  agentIds: string[];
   scope: Scope;
+  mode: 'symlink' | 'copy';
   cwd: string;
 }
 

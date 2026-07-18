@@ -52,6 +52,7 @@ describe('skills command builder', () => {
       '--yes',
     ]);
     expect(plan.mutatesFilesystem).toBe(true);
+    expect(plan.requestedMode).toBe('symlink');
   });
 
   it('adds scope and copy flags when requested', () => {
@@ -69,11 +70,19 @@ describe('skills command builder', () => {
 
     expect(plan.args).toContain('--global');
     expect(plan.args).toContain('--copy');
+    expect(plan.requestedMode).toBe('copy');
   });
 
   it('builds update and removal plans without shell strings', () => {
     const update = buildUpdatePlan(
-      {skillNames: ['alpha-skill'], scope: 'project', cwd: '/project'},
+      {
+        source: 'owner/repo',
+        skillNames: ['alpha-skill'],
+        agentIds: ['codex'],
+        scope: 'project',
+        mode: 'copy',
+        cwd: '/project',
+      },
       runtime,
     );
     const remove = buildRemovePlan(
@@ -88,11 +97,19 @@ describe('skills command builder', () => {
 
     expect(update.args).toEqual([
       '/fake/skills.mjs',
-      'update',
+      'add',
+      'owner/repo',
+      '--skill',
       'alpha-skill',
-      '--project',
+      '--agent',
+      'codex',
+      '--copy',
       '--yes',
     ]);
+    expect(update.kind).toBe('update');
+    expect(update.source).toBe('owner/repo');
+    expect(update.agentIds).toEqual(['codex']);
+    expect(update.requestedMode).toBe('copy');
     expect(remove.args).toEqual([
       '/fake/skills.mjs',
       'remove',
@@ -118,6 +135,19 @@ describe('skills command builder', () => {
         runtime,
       ),
     ).toThrow(/Invalid skill name/);
+    expect(() =>
+      buildInstallPlan(
+        {
+          source: 'owner/repo',
+          skillNames: ['alpha-skill'],
+          agentIds: [],
+          scope: 'project',
+          mode: 'copy',
+          cwd: '/project',
+        },
+        runtime,
+      ),
+    ).toThrow(/target agent/);
     expect(() =>
       buildRemovePlan(
         {skillNames: ['alpha-skill'], agentIds: [], scope: 'project', cwd: '/project'},

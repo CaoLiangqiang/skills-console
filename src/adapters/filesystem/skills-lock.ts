@@ -2,6 +2,7 @@ import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 
 import type {EnvironmentInfo, Scope, SkillInstallation} from '../../domain/types.js';
+import {sanitizeReplayableSource} from '../../platform/redaction.js';
 
 interface LockEntry {
   source?: unknown;
@@ -15,6 +16,10 @@ interface LockEntry {
 interface SkillsLock {
   version?: unknown;
   skills?: Record<string, LockEntry>;
+}
+
+export interface SkillsLockEnvironment {
+  XDG_STATE_HOME?: string;
 }
 
 function optionalString(value: unknown): string | undefined {
@@ -33,15 +38,44 @@ async function readLock(path: string): Promise<Map<string, LockEntry>> {
   }
 }
 
+export function skillsLockPath(
+  environment: EnvironmentInfo,
+  scope: Scope,
+  environmentOverrides: SkillsLockEnvironment = {},
+): string {
+  if (scope === 'project') {
+    return join(environment.projectRoot, 'skills-lock.json');
+  }
+  const xdgStateHome = environmentOverrides.XDG_STATE_HOME ?? process.env.XDG_STATE_HOME;
+  return xdgStateHome
+    ? join(xdgStateHome, 'skills', '.skill-lock.json')
+    : join(environment.homeDir, '.agents', '.skill-lock.json');
+}
+
+export async function readSkillSourceFromLock(
+  environment: EnvironmentInfo,
+  scope: Scope,
+  skillName: string,
+  environmentOverrides: SkillsLockEnvironment = {},
+): Promise<string | undefined> {
+  const entry = (await readLock(skillsLockPath(environment, scope, environmentOverrides))).get(
+    skillName,
+  );
+  return entry
+    ? sanitizeReplayableSource(
+        optionalString(entry.sourceUrl) ?? optionalString(entry.source),
+      )
+    : undefined;
+}
+
 export async function enrichInstallationsFromSkillsLocks(
   installations: SkillInstallation[],
   environment: EnvironmentInfo,
+  environmentOverrides: SkillsLockEnvironment = {},
 ): Promise<void> {
   const lockPaths: Record<Scope, string> = {
-    project: join(environment.projectRoot, 'skills-lock.json'),
-    user: process.env.XDG_STATE_HOME
-      ? join(process.env.XDG_STATE_HOME, 'skills', '.skill-lock.json')
-      : join(environment.homeDir, '.agents', '.skill-lock.json'),
+    project: skillsLockPath(environment, 'project', environmentOverrides),
+    user: skillsLockPath(environment, 'user', environmentOverrides),
   };
   const [projectLock, userLock] = await Promise.all([
     readLock(lockPaths.project),
@@ -60,6 +94,8 @@ export async function enrichInstallationsFromSkillsLocks(
     if (!entry) {
       continue;
     }
-    installation.source = optionalString(entry.sourceUrl) ?? optionalString(entry.source);
+    installation.source = sanitizeReplayableSource(
+      optionalString(entry.sourceUrl) ?? optionalString(entry.source),
+    );
   }
 }

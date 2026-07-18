@@ -15,11 +15,15 @@ concurrency:
 
 jobs:
   validate:
-    name: Node ${{ matrix.node-version }}
-    runs-on: ubuntu-latest
+    name: ${{ matrix.os }} · Node ${{ matrix.node-version }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
+        os:
+          - ubuntu-latest
+          - macos-latest
         node-version:
           - "22"
           - "24"
@@ -33,7 +37,52 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
-      - if: matrix.node-version == '24'
+      - name: Audit production dependencies
+        if: matrix.os == 'ubuntu-latest' && matrix.node-version == '24'
         run: npm audit --omit=dev
-      - if: matrix.node-version == '24'
-        run: npm pack --dry-run
+      - name: Pack and smoke-test the installable artifact
+        if: matrix.os == 'ubuntu-latest' && matrix.node-version == '24'
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          package_name=$(node -p "require('./package.json').name")
+          package_version=$(node -p "require('./package.json').version")
+          package_file="$RUNNER_TEMP/${package_name}-${package_version}.tgz"
+          install_prefix="$RUNNER_TEMP/skills-console-install"
+          smoke_root="$RUNNER_TEMP/skills-console-smoke"
+
+          npm pack --pack-destination "$RUNNER_TEMP"
+          test -f "$package_file"
+          npm install --global --prefix "$install_prefix" "$package_file"
+
+          binary="$install_prefix/bin/skills-console"
+          test -x "$binary"
+          test "$("$binary" --version)" = "$package_version"
+
+          mkdir -p \
+            "$smoke_root/home" \
+            "$smoke_root/data" \
+            "$smoke_root/config" \
+            "$smoke_root/state" \
+            "$smoke_root/project/.git"
+
+          (
+            cd "$smoke_root/project"
+            env \
+              HOME="$smoke_root/home" \
+              XDG_DATA_HOME="$smoke_root/data" \
+              XDG_CONFIG_HOME="$smoke_root/config" \
+              XDG_STATE_HOME="$smoke_root/state" \
+              "$binary" inventory --json > "$smoke_root/inventory.json"
+            env \
+              HOME="$smoke_root/home" \
+              XDG_DATA_HOME="$smoke_root/data" \
+              XDG_CONFIG_HOME="$smoke_root/config" \
+              XDG_STATE_HOME="$smoke_root/state" \
+              "$binary" profile validate \
+              "$install_prefix/lib/node_modules/$package_name/examples/skills-profile.json"
+          )
+          node -e \
+            "JSON.parse(require('node:fs').readFileSync(process.argv[1], 'utf8'))" \
+            "$smoke_root/inventory.json"

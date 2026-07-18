@@ -14,7 +14,6 @@ export interface EnvironmentInfo {
   release: string;
   isWsl: boolean;
   nodeVersion: string;
-  npxAvailable: boolean;
 }
 
 export interface SkillRoot {
